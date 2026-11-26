@@ -20,8 +20,10 @@ event-platform/
     Logged-in students register in one click. They get a personal dashboard (`/me`), a profile page and a password change form
   - **Admin** logs in at `/admin/login` (credentials from the `app-secrets` Secret) and gets an admin area with a sidebar
   - **Guests** can still register with just name + email, as before
-  - Passwords are hashed (werkzeug scrypt). Failed logins are limited to 10 per IP per 15 minutes,
-    counted in Postgres so the limit holds across workers and replicas
+  - Passwords are hashed (werkzeug scrypt). Failed logins, and wrong cancellation codes, are limited to
+    10 per IP per 15 minutes. Guest registrations (form and API) are limited to `GUEST_REG_LIMIT` per IP
+    per hour (default 30; over the limit the API returns `429`). All counted in Postgres so the limits hold
+    across workers and replicas
 - **QR e-tickets**: every registration has a ticket (`/tickets/<code>`) with a QR code. The admin checks people in at
   `/admin/scan` with the in-page camera scanner (Chrome/Edge, HTTPS or localhost), a phone camera
   (the QR opens the check-in page), a USB barcode scanner, or by typing the code
@@ -98,8 +100,9 @@ HTML forms are protected with a per-session CSRF token. Templates live in `app/t
 | `WELCOME_BANNER` | ConfigMap | Welcome! Register early... |
 | `POSTGRES_DB/USER/PASSWORD` | Secret `db-credentials` | eventsdb / eventuser / eventpass |
 | `DB_HOST`, `DB_PORT` | Deployment env | postgres / 5432 |
-| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | Secret `app-secrets` | admin / admin123 (demo; change it) |
-| `FLASK_SECRET_KEY` | Secret `app-secrets` | must be the same on every replica |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | Secret `app-secrets` (created by `deploy.yml`, not in git) | admin / random, printed by the playbook |
+| `FLASK_SECRET_KEY` | Secret `app-secrets` (created by `deploy.yml`, not in git) | random; must be the same on every replica |
+| `GUEST_REG_LIMIT` | Deployment env (optional) | 30 guest registrations per IP per hour |
 
 ---
 
@@ -130,6 +133,14 @@ ansible-playbook deploy.yml
 This starts minikube (docker driver), builds `event-app:1.0`, loads it into minikube,
 applies every manifest in `k8s/`, waits for both rollouts and prints the service URL.
 
+On the first deploy it also creates the `app-secrets` Secret with a random admin password and session key,
+and prints the admin login once (it also replaces the old `admin123` demo secret if a cluster still has it).
+To choose the password yourself: `ADMIN_PASSWORD='...' ansible-playbook deploy.yml` on a first deploy.
+To see it again later:
+```bash
+kubectl -n events get secret app-secrets -o jsonpath='{.data.ADMIN_PASSWORD}' | base64 -d; echo
+```
+
 The app is also reachable at `http://$(minikube ip):30080`.
 
 ### Manual equivalent
@@ -138,6 +149,8 @@ minikube start --driver=docker
 docker build -t event-app:1.0 app/
 minikube image load event-app:1.0
 kubectl apply -f k8s/00-namespace.yaml
+kubectl -n events create secret generic app-secrets --from-literal=ADMIN_USERNAME=admin \
+  --from-literal=ADMIN_PASSWORD="$(openssl rand -base64 12)" --from-literal=FLASK_SECRET_KEY="$(openssl rand -hex 32)"
 kubectl apply -f k8s/
 kubectl -n events rollout status deployment/postgres
 kubectl -n events rollout status deployment/event-app
@@ -159,3 +172,7 @@ kubectl -n events exec -it deploy/postgres -- psql -U eventuser -d eventsdb -c '
 kubectl delete namespace events        # tear down
 minikube stop
 ```
+
+**Always run `minikube stop` before shutting down or rebooting the machine.** Otherwise the minikube
+container is killed and Postgres doesn't shut down cleanly. It recovers from its write-ahead log on
+the next start, but a clean stop avoids relying on crash recovery.

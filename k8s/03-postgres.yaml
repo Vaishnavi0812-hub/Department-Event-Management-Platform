@@ -25,6 +25,7 @@ spec:
     metadata:
       labels: {app: postgres}
     spec:
+      terminationGracePeriodSeconds: 60   # time for a clean shutdown (checkpoint) before the pod is killed
       containers:
         - name: postgres
           image: postgres:16-alpine

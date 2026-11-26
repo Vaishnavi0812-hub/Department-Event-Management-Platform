@@ -36,6 +36,7 @@ REGISTRATION_OPEN = os.getenv("REGISTRATION_OPEN", "true").strip().lower() in ("
 WELCOME_BANNER = os.getenv("WELCOME_BANNER", "Welcome to the Department Event Portal!")
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "changeme")
+GUEST_REG_LIMIT = int(os.getenv("GUEST_REG_LIMIT", "30"))  # guest registrations per client IP per hour
 
 DB_CONFIG = {
     "host": os.getenv("DB_HOST", "localhost"),
@@ -107,6 +108,11 @@ CREATE TABLE IF NOT EXISTS login_failures (
     at  TIMESTAMP NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_login_failures ON login_failures (key, at);
+CREATE TABLE IF NOT EXISTS rate_hits (
+    key VARCHAR(255) NOT NULL,
+    at  TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_rate_hits ON rate_hits (key, at);
 CREATE TABLE IF NOT EXISTS announcements (
     id         SERIAL PRIMARY KEY,
     title      VARCHAR(200) NOT NULL,
@@ -280,11 +286,27 @@ def login_blocked(kind):
 
 
 def record_login(kind, ok):
-    if ok:
-        db("DELETE FROM login_failures WHERE key = %s", (_fail_key(kind),), fetch=None)
-    else:
+    # A success doesn't clear the count: otherwise someone with their own account could log in
+    # between guesses and never hit the limit. Old failures simply age out of the window.
+    if not ok:
         db("WITH purge AS (DELETE FROM login_failures WHERE at < NOW() - INTERVAL '1 day') "
            "INSERT INTO login_failures (key) VALUES (%s)", (_fail_key(kind),), fetch=None)
+
+
+RATE_MSG = "Too many registrations from your network. Please try again later."
+
+
+def over_rate(kind, limit, window="1 hour"):
+    """Count one request of `kind` for this client IP; True (and not counted) if it already made `limit`
+    within `window`. Stored in Postgres so the limit holds across workers and replicas."""
+    key = _fail_key(kind)
+    row = db("SELECT COUNT(*) AS n FROM rate_hits WHERE key = %s AND at > NOW() - %s::interval",
+             (key, window), fetch="one")
+    if row["n"] >= limit:
+        return True
+    db("WITH purge AS (DELETE FROM rate_hits WHERE at < NOW() - INTERVAL '1 day') "
+       "INSERT INTO rate_hits (key) VALUES (%s)", (key,), fetch=None)
+    return False
 
 
 def csrf_token():
@@ -815,10 +837,15 @@ def do_register(event_id, name, email, student_id=None):
         return result
 
 
+CODE_BLOCKED_MSG = "Too many wrong codes. Please wait 15 minutes and try again."
+
+
 def do_cancel(email, code):
     """Returns (ok, message)."""
     if not email or not code:
         return False, "Email and cancellation code are required."
+    if login_blocked("code"):   # same brute-force brake as logins: cancel codes are secrets too
+        return False, CODE_BLOCKED_MSG
     attended = db("SELECT 1 FROM registrations WHERE student_email = %s AND cancel_code = %s "
                   "AND checked_in_at IS NOT NULL", (email, code.upper()), fetch="one")
     if attended:
@@ -826,6 +853,7 @@ def do_cancel(email, code):
     result = cancel_registration("r.student_email = %s AND r.cancel_code = %s AND r.checked_in_at IS NULL",
                                  (email, code.upper()))
     if not result:
+        record_login("code", False)
         return False, "No registration matches that email and code."
     return True, f"Your registration for '{result[0]}' has been cancelled."
 
@@ -835,6 +863,8 @@ def register(event_id):
     st = current_student()
     if st:   # one click for logged-in students: name/email come from the account
         res = do_register(event_id, st["name"], st["email"], student_id=st["id"])
+    elif over_rate("register", GUEST_REG_LIMIT):
+        res = {"ok": False, "message": RATE_MSG}
     else:
         res = do_register(event_id, request.form.get("name", "").strip(),
                           request.form.get("email", "").strip().lower())
@@ -868,9 +898,14 @@ def my_registrations():
     if request.method == "POST":
         email = request.form.get("email", "").strip().lower()
         code = request.form.get("code", "").strip().upper()
+        blocked = login_blocked("code")
         row = db("SELECT id, student_id FROM registrations WHERE student_email = %s AND cancel_code = %s",
-                 (email, code), fetch="one") if email and code else None
-        if not row:
+                 (email, code), fetch="one") if email and code and not blocked else None
+        if blocked:
+            flash(CODE_BLOCKED_MSG, "danger")
+        elif not row:
+            if email and code:
+                record_login("code", False)
             flash("No registration matches that email and code.", "danger")
         elif st:
             if row["student_id"] not in (None, st["id"]):
@@ -1147,6 +1182,8 @@ def api_event(event_id):
 
 @app.route("/api/events/<int:event_id>/register", methods=["POST"])
 def api_register(event_id):
+    if over_rate("register", GUEST_REG_LIMIT):
+        return jsonify({"ok": False, "message": RATE_MSG}), 429
     data = request.get_json(silent=True) or {}
     res = do_register(event_id, str(data.get("name", "")).strip(), str(data.get("email", "")).strip().lower())
     res.pop("reg_id", None)
@@ -1157,7 +1194,7 @@ def api_register(event_id):
 def api_cancel():
     data = request.get_json(silent=True) or {}
     ok, msg = do_cancel(str(data.get("email", "")).strip().lower(), str(data.get("code", "")).strip())
-    return jsonify({"ok": ok, "message": msg}), (200 if ok else 404)
+    return jsonify({"ok": ok, "message": msg}), (200 if ok else 429 if msg == CODE_BLOCKED_MSG else 404)
 
 
 @app.route("/api/config")

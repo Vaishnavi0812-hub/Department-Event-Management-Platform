@@ -53,6 +53,9 @@ metadata:
   namespace: events
 spec:
   type: NodePort
+  # Keep the real client IP (otherwise every request appears to come from the node), so the
+  # per-IP login and registration limits count each client separately.
+  externalTrafficPolicy: Local
   selector: {app: event-app}
   ports:
     - port: 80
