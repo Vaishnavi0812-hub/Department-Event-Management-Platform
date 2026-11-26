@@ -12,7 +12,7 @@
 <div class="card border-0 shadow-sm mx-auto" style="max-width: 46rem">
   <div class="card-body p-4">
     <h1 class="h4 mb-4">{{ 'Edit event' if editing else 'Add a new event' }}</h1>
-    <form method="post" class="row g-3">
+    <form method="post" class="row g-3" enctype="multipart/form-data">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="col-12">
         <label class="form-label" for="title">Title</label>
@@ -29,7 +29,29 @@
       </div>
       <div class="col-md-6">
         <label class="form-label" for="event_date">Date</label>
-        <input class="form-control" id="event_date" name="event_date" type="date" required value="{{ e.event_date or '' }}">
+        <input class="form-control" id="event_date" name="event_date" type="date" required value="{{ e.event_date or '' }}"
+               {% if not editing %}min="{{ today.isoformat() }}"{% endif %}>
+      </div>
+      <div class="col-6 col-md-3">
+        <label class="form-label" for="start_time">Start time <span class="text-body-secondary small">(optional)</span></label>
+        <input class="form-control" id="start_time" name="start_time" type="time" value="{{ e.start_time or '' }}">
+      </div>
+      <div class="col-6 col-md-3">
+        <label class="form-label" for="end_time">End time</label>
+        <input class="form-control" id="end_time" name="end_time" type="time" value="{{ e.end_time or '' }}">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label" for="reg_deadline">Registration deadline <span class="text-body-secondary small">(optional)</span></label>
+        <input class="form-control" id="reg_deadline" name="reg_deadline" type="date" value="{{ e.reg_deadline or '' }}">
+        <div class="form-text">Last day students can register. Leave empty to allow registration until the event day.</div>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label" for="organizer">Organizer</label>
+        <input class="form-control" id="organizer" name="organizer" maxlength="200" value="{{ e.organizer or '' }}" placeholder="e.g. CS Students' Association">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label" for="speaker">Speaker / guest</label>
+        <input class="form-control" id="speaker" name="speaker" maxlength="200" value="{{ e.speaker or '' }}" placeholder="e.g. Dr. A. Kumar">
       </div>
       <div class="col-md-8">
         <label class="form-label" for="venue">Venue</label>
@@ -43,6 +65,20 @@
       <div class="col-12">
         <label class="form-label" for="description">Description</label>
         <textarea class="form-control" id="description" name="description" rows="4">{{ e.description or '' }}</textarea>
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="poster">Poster image <span class="text-body-secondary small">(optional)</span></label>
+        {% if editing and e.poster_at %}
+        <div class="d-flex align-items-center gap-3 mb-2">
+          <img src="{{ url_for('event_poster', event_id=e.id, v=e.poster_at.timestamp()|int) }}" alt="Current poster" style="height: 4.5rem; border-radius: .375rem">
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="remove_poster" name="remove_poster" value="1">
+            <label class="form-check-label" for="remove_poster">Remove current poster</label>
+          </div>
+        </div>
+        {% endif %}
+        <input class="form-control" id="poster" name="poster" type="file" accept="image/png,image/jpeg,image/gif,image/webp">
+        <div class="form-text">PNG, JPEG, GIF or WebP, up to 2 MB.{% if editing and e.poster_at %} Choosing a file replaces the current poster.{% endif %}</div>
       </div>
       <div class="col-12 d-flex gap-2 justify-content-end">
         <a class="btn btn-outline-secondary" href="{{ url_for('event_detail', event_id=e.id) if editing else url_for('index') }}">Cancel</a>

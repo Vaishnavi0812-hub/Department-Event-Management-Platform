@@ -28,10 +28,18 @@
     .date-badge .day { font-size: 1.4rem; font-weight: 700; }
     .date-badge .mon { font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; }
     .progress { height: .5rem; }
+    .navbar .nav-link.active { font-weight: 600; }
+    .navbar .nav-link, .navbar .btn, .navbar .badge { white-space: nowrap; }
+    .date-badge { align-self: flex-start; }
+    .text-uppercase::placeholder { text-transform: none; }
+    .poster-thumb { width: 100%; aspect-ratio: 5 / 2; object-fit: cover; border-radius: var(--bs-border-radius) var(--bs-border-radius) 0 0; }
+    .poster-full { max-height: 22rem; width: 100%; object-fit: contain; background: var(--bs-secondary-bg); border-radius: var(--bs-border-radius); }
+    .meta-list { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
   </style>
+  {% block head %}{% endblock %}
 </head>
 <body>
-<nav class="navbar navbar-expand-md navbar-dark shadow-sm">
+<nav class="navbar navbar-expand-xl navbar-dark shadow-sm">
   <div class="container">
     <a class="navbar-brand fw-semibold" href="{{ url_for('index') }}"><i class="bi bi-calendar-event me-2"></i>{{ dept }}</a>
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav" aria-label="Toggle navigation">
@@ -39,10 +47,13 @@
     </button>
     <div class="collapse navbar-collapse" id="nav">
       <ul class="navbar-nav me-auto">
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('index') }}">Events</a></li>
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('cancel') }}">Cancel registration</a></li>
+        {% set ep = request.endpoint %}
+        <li class="nav-item"><a class="nav-link {{ 'active' if ep in ('index', 'event_detail') }}" href="{{ url_for('index') }}">Events</a></li>
+        <li class="nav-item"><a class="nav-link {{ 'active' if ep == 'calendar_view' }}" href="{{ url_for('calendar_view') }}">Calendar</a></li>
+        <li class="nav-item"><a class="nav-link {{ 'active' if ep == 'my_registrations' }}" href="{{ url_for('my_registrations') }}">
+          My registrations{% if my_count %} <span class="badge rounded-pill text-bg-light">{{ my_count }}</span>{% endif %}</a></li>
         {% if is_admin %}
-        <li class="nav-item"><a class="nav-link" href="{{ url_for('add_event') }}"><i class="bi bi-plus-circle me-1"></i>Add event</a></li>
+        <li class="nav-item"><a class="nav-link {{ 'active' if ep in ('dashboard', 'add_event', 'edit_event') }}" href="{{ url_for('dashboard') }}"><i class="bi bi-speedometer2 me-1"></i>Dashboard</a></li>
         {% endif %}
       </ul>
       <div class="d-flex align-items-center gap-2">
@@ -104,6 +115,9 @@
       sync();
     });
     sync();
+    document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function (el) {
+      new bootstrap.Tooltip(el);
+    });
   })();
 </script>
 {% block scripts %}{% endblock %}

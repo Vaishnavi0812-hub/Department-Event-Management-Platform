@@ -16,8 +16,19 @@ event-platform/
 - **Bootstrap 5 UI**: responsive event cards, seat progress bars, dark mode toggle (remembered per browser)
 - **Search & filter**: free-text search (title/description/venue), category filter, upcoming / past / all
 - **Admin login**: only the admin can add, edit or delete events and see who registered
-- **Edit / delete events**: the seat limit can't be lowered below the current number of registrations
-- **Attendee list + CSV export** per event (admin only), with a button to remove a registration
+- **Edit / delete events**: the seat limit can't be lowered below the number of confirmed seats
+- **Richer events**: start/end time, organizer, speaker, registration deadline, and a poster image
+  (PNG/JPEG/GIF/WebP, max 2 MB, stored in Postgres so every replica can serve it)
+- **Waitlist**: when an event is full, students join a waitlist. When a seat frees up (cancellation,
+  admin removal, or a higher seat limit) the earliest waitlisted student gets it automatically
+- **Attendee list + CSV export** per event (admin only), with status, check-in and remove buttons
+- **Attendance**: the admin checks students in on the event page. Attendance shows on the dashboard and in the CSV
+- **Admin dashboard** (`/admin`): totals, attendance rate, registrations per day (30 days),
+  seats by category, fill level of upcoming events, latest sign-ups
+- **My registrations**: each browser remembers the registrations made in it. Students can add
+  registrations made elsewhere by entering the email and cancellation code, then cancel or leave the waitlist from that list.
+  An email alone is not enough to see registrations, because emails are not verified
+- **Calendar**: month view (`/calendar`) plus `.ics` downloads for one event or all upcoming events
 - **Cancel registration**: students get an 8-character cancellation code when they register and can
   cancel at `/cancel` with their email + code, which frees the seat
 
@@ -27,13 +38,20 @@ event-platform/
 | `GET /events/<id>` | Event details + register form (admin also sees registrations) |
 | `GET/POST /events/add`, `/events/<id>/edit` | Create / edit an event (admin) |
 | `POST /events/<id>/delete` | Delete an event and its registrations (admin) |
-| `POST /events/<id>/register` | Register a student (blocked when full, past, duplicate email, or `REGISTRATION_OPEN=false`) |
-| `GET /events/<id>/registrations.csv` | Download registrations (admin) |
+| `POST /events/<id>/register` | Register a student; joins the waitlist when full (blocked when past, after the deadline, duplicate email, or `REGISTRATION_OPEN=false`) |
+| `GET /events/<id>/poster` | Event poster image |
+| `GET /events/<id>.ics`, `GET /calendar.ics` | Calendar file for one event / all upcoming events |
+| `GET /calendar?month=YYYY-MM` | Month calendar |
+| `GET /events/<id>/registrations.csv` | Download registrations with status and check-in time (admin) |
+| `POST /events/<id>/registrations/<rid>/checkin` | Toggle attendance check-in (admin) |
+| `GET /admin` | Admin dashboard |
+| `GET/POST /my-registrations` | This browser's registrations; add one with email + code |
+| `POST /my-registrations/<rid>/cancel` | Cancel one of this browser's registrations |
 | `GET/POST /cancel` | Cancel a registration with email + cancellation code |
 | `GET/POST /login`, `POST /logout` | Admin session |
 | `GET /api/events` | JSON list (same `q` / `category` / `when` params, default `all`) |
 | `GET /api/events/<id>` | JSON for one event |
-| `POST /api/events/<id>/register` | `{"name": "...", "email": "..."}` → returns `cancel_code` |
+| `POST /api/events/<id>/register` | `{"name": "...", "email": "..."}` → returns `cancel_code`, `status` (`confirmed`/`waitlisted`) and `waitlist_position` |
 | `POST /api/registrations/cancel` | `{"email": "...", "code": "..."}` |
 | `GET /api/config` | Shows the ConfigMap values the app is running with |
 | `GET /health` | Readiness check (verifies DB connectivity) |

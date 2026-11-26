@@ -4,6 +4,7 @@
 <div class="text-center py-5">
   <div class="display-4 fw-bold text-body-secondary">{{ code }}</div>
   <p class="lead">{{ 'Page not found.' if code == 404 else message }}</p>
+  {% if code == 413 %}<p class="text-body-secondary">Posters must be 2 MB or smaller. Go back and choose a smaller image.</p>{% endif %}
   <a class="btn btn-primary" href="{{ url_for('index') }}">Back to events</a>
 </div>
 {% endblock %}

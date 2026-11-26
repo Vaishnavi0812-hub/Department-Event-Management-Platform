@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% from "_macros.html" import seat_bar with context %}
+{% block title %}Dashboard{% endblock %}
+{% block head %}
+<style>
+  .viz-root { --series-1: #257de0; --grid: var(--bs-border-color); }
+  [data-bs-theme="dark"] .viz-root { --series-1: #338ced; }
+  .stat .value { font-size: 2rem; font-weight: 700; line-height: 1.1; }
+  .stat .label { font-size: .8rem; color: var(--bs-secondary-color); text-transform: uppercase; letter-spacing: .04em; }
+
+  /* Column chart: registrations per day */
+  .cols { position: relative; height: 10rem; display: flex; align-items: flex-end; gap: 2px;
+          border-bottom: 1px solid var(--grid); margin-left: 2rem; }
+  .cols .gridline { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--grid); pointer-events: none; }
+  .cols .gridline span { position: absolute; left: -2rem; width: 1.6rem; text-align: right; top: -.55rem;
+                         font-size: .7rem; color: var(--bs-secondary-color); font-variant-numeric: tabular-nums; }
+  .cols .hit { flex: 1 1 0; height: 100%; display: flex; align-items: flex-end; cursor: default; }
+  .cols .bar { width: 100%; background: var(--series-1); border-radius: 4px 4px 0 0; min-height: 0; }
+  .cols .hit:hover .bar, .cols .hit:focus .bar { filter: brightness(1.15); }
+  .cols .hit:focus { outline: 2px solid var(--series-1); outline-offset: 1px; }
+  .col-labels { display: flex; gap: 2px; font-size: .7rem; color: var(--bs-secondary-color); margin: .25rem 0 0 2rem; }
+  .col-labels span { flex: 1 1 0; text-align: center; white-space: nowrap; overflow: visible; }
+
+  /* Bar chart: by category */
+  .hbar { display: grid; grid-template-columns: minmax(6rem, max-content) 1fr 2.5rem; align-items: center; gap: .25rem .75rem; }
+  .hbar .track { height: .9rem; }
+  .hbar .bar { height: 100%; background: var(--series-1); border-radius: 0 4px 4px 0; min-width: 2px; }
+  .hbar .num { font-variant-numeric: tabular-nums; text-align: right; font-size: .85rem; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <h1 class="h3 mb-0">Dashboard</h1>
+  <a class="btn btn-primary" href="{{ url_for('add_event') }}"><i class="bi bi-plus-lg me-1"></i>Add event</a>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-lg-3"><div class="card border-0 shadow-sm h-100"><div class="card-body stat">
+    <div class="label">Upcoming events</div><div class="value">{{ t.upcoming }}</div>
+    <div class="small text-body-secondary">{{ t.events }} in total</div></div></div></div>
+  <div class="col-6 col-lg-3"><div class="card border-0 shadow-sm h-100"><div class="card-body stat">
+    <div class="label">Seats taken</div><div class="value">{{ t.confirmed }}</div>
+    <div class="small text-body-secondary">confirmed registrations</div></div></div></div>
+  <div class="col-6 col-lg-3"><div class="card border-0 shadow-sm h-100"><div class="card-body stat">
+    <div class="label">On waitlists</div><div class="value">{{ t.waitlisted }}</div>
+    <div class="small text-body-secondary">waiting for a seat</div></div></div></div>
+  <div class="col-6 col-lg-3"><div class="card border-0 shadow-sm h-100"><div class="card-body stat">
+    <div class="label">Attendance</div>
+    <div class="value">{{ t.attendance_pct ~ '%' if t.attendance_pct is not none else '—' }}</div>
+    <div class="small text-body-secondary">{% if t.held_seats %}{{ t.held_attended }} of {{ t.held_seats }} checked in at held events{% else %}no events held yet{% endif %}</div>
+  </div></div></div>
+</div>
+
+<div class="row g-3 mb-4 viz-root">
+  <div class="col-lg-8">
+    <div class="card border-0 shadow-sm h-100"><div class="card-body">
+      <h2 class="h6 mb-1">Registrations per day</h2>
+      <p class="small text-body-secondary mb-4">Last {{ days }} days, including waitlist sign-ups</p>
+      <div class="cols" role="img" aria-label="Column chart of registrations per day over the last {{ days }} days">
+        <div class="gridline" style="bottom: 100%"><span>{{ daily_max }}</span></div>
+        <div class="gridline" style="bottom: 50%"><span>{{ (daily_max / 2) | round(1) | string | replace('.0', '') }}</span></div>
+        {% for d in daily %}
+        <div class="hit" tabindex="0" data-bs-toggle="tooltip" data-bs-placement="top"
+             data-bs-title="{{ d.day.strftime('%a %d %b') }}: {{ d.n }} registration{{ 's' if d.n != 1 }}">
+          <div class="bar" style="height: {{ (100 * d.n / daily_max) | round(1) }}%"></div>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="col-labels" aria-hidden="true">
+        {% for d in daily %}<span>{{ ('Today' if loop.last else d.day.strftime('%d %b')) if loop.revindex0 % 7 == 0 else '' }}</span>{% endfor %}
+      </div>
+      <details class="mt-3 small">
+        <summary class="text-body-secondary">Show as table</summary>
+        <table class="table table-sm mt-2 mb-0"><thead><tr><th>Day</th><th class="text-end">Registrations</th></tr></thead>
+          <tbody>{% for d in daily|reverse %}<tr><td>{{ d.day.strftime('%a %d %b %Y') }}</td><td class="text-end">{{ d.n }}</td></tr>{% endfor %}</tbody>
+        </table>
+      </details>
+    </div></div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card border-0 shadow-sm h-100"><div class="card-body">
+      <h2 class="h6 mb-1">Seats taken by category</h2>
+      <p class="small text-body-secondary mb-4">Confirmed registrations, all events</p>
+      {% if by_category %}
+      <div class="hbar">
+        {% for c in by_category %}
+        <div class="small text-truncate">{{ c.category }}</div>
+        <div class="track" data-bs-toggle="tooltip" data-bs-title="{{ c.category }}: {{ c.n }} seat{{ 's' if c.n != 1 }} taken" tabindex="0">
+          <div class="bar" style="width: {{ (100 * c.n / cat_max) | round(1) }}%"></div>
+        </div>
+        <div class="num">{{ c.n }}</div>
+        {% endfor %}
+      </div>
+      {% else %}<p class="text-body-secondary small mb-0">No events yet.</p>{% endif %}
+    </div></div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-header bg-transparent py-3"><h2 class="h6 mb-0">Upcoming events</h2></div>
+      {% if upcoming %}
+      <div class="list-group list-group-flush">
+        {% for e in upcoming %}
+        <a class="list-group-item list-group-item-action py-3" href="{{ url_for('event_detail', event_id=e.id) }}">
+          <div class="d-flex justify-content-between gap-2 mb-2">
+            <span class="fw-semibold text-truncate">{{ e.title }}</span>
+            <span class="small text-body-secondary text-nowrap">{{ e.event_date.strftime('%d %b') }}{{ ' · ' ~ e.start_time.strftime('%H:%M') if e.start_time }}</span>
+          </div>
+          {{ seat_bar(e) }}
+        </a>
+        {% endfor %}
+      </div>
+      {% else %}<div class="card-body text-body-secondary small">No upcoming events. <a href="{{ url_for('add_event') }}">Add one</a>.</div>{% endif %}
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-header bg-transparent py-3"><h2 class="h6 mb-0">Recent registrations</h2></div>
+      {% if recent %}
+      <ul class="list-group list-group-flush small">
+        {% for r in recent %}
+        <li class="list-group-item">
+          <div class="d-flex justify-content-between gap-2">
+            <span class="fw-semibold text-truncate">{{ r.student_name }}</span>
+            <span class="text-body-secondary text-nowrap">{{ r.registered_at.strftime('%d %b, %H:%M') }}</span>
+          </div>
+          <div class="text-body-secondary text-truncate">
+            {% if r.status == 'waitlisted' %}<span class="badge text-bg-warning me-1">Waitlist</span>{% endif %}
+            <a href="{{ url_for('event_detail', event_id=r.event_id) }}">{{ r.title }}</a>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}<div class="card-body text-body-secondary small">No registrations yet.</div>{% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

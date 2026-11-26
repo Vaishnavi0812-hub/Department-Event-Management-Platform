@@ -12,7 +12,7 @@
 {% set color = 'danger' if left <= 0 else ('warning' if pct >= 75 else 'success') %}
 <div class="d-flex justify-content-between small mb-1">
   <span><i class="bi bi-people me-1"></i>{{ e.registered }} / {{ e.seat_limit }} registered</span>
-  {% if left <= 0 %}<span class="fw-semibold text-danger">Full</span>
+  {% if left <= 0 %}<span class="fw-semibold text-danger">Full{% if e.waitlisted %} · {{ e.waitlisted }} waitlisted{% endif %}</span>
   {% else %}<span class="text-body-secondary">{{ left }} seat{{ 's' if left != 1 }} left</span>{% endif %}
 </div>
 <div class="progress" role="progressbar" aria-valuenow="{{ pct }}" aria-valuemin="0" aria-valuemax="100" aria-label="Seats taken">
@@ -20,12 +20,35 @@
 </div>
 {%- endmacro %}
 
-{% macro register_form(e, next_url) -%}
+{% macro register_form(e, next_url, waitlist=false) -%}
 <form method="post" action="{{ url_for('register', event_id=e.id) }}" class="row g-2">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="next" value="{{ next_url }}">
-  <div class="col-sm-5"><input class="form-control" name="name" placeholder="Your name" required maxlength="150"></div>
-  <div class="col-sm-5"><input class="form-control" name="email" type="email" placeholder="Email" required maxlength="200"></div>
-  <div class="col-sm-2 d-grid"><button class="btn btn-primary" type="submit">Register</button></div>
+  <div class="col-sm-5"><input class="form-control" name="name" placeholder="Your name" aria-label="Your name" required maxlength="150"></div>
+  <div class="col-sm-4"><input class="form-control" name="email" type="email" placeholder="Email" aria-label="Email" required maxlength="200"></div>
+  <div class="col-sm-3 d-grid">
+    <button class="btn {{ 'btn-warning' if waitlist else 'btn-primary' }}" type="submit">{{ 'Join waitlist' if waitlist else 'Register' }}</button>
+  </div>
 </form>
+{%- endmacro %}
+
+{# Time · venue · deadline, one line, for cards and lists. #}
+{% macro meta_line(e, deadline=true) -%}
+<div class="meta-list small text-body-secondary">
+  {% if time_range(e) %}<span><i class="bi bi-clock me-1"></i>{{ time_range(e) }}</span>{% endif %}
+  <span><i class="bi bi-geo-alt me-1"></i>{{ e.venue or 'Venue TBA' }}</span>
+  {% if deadline and e.reg_deadline and e.event_date >= today %}
+  <span class="{{ 'text-danger' if e.reg_deadline < today }}"><i class="bi bi-hourglass-split me-1"></i>
+    {{ 'Registration closed' if e.reg_deadline < today else 'Register by ' ~ e.reg_deadline.strftime('%d %b') }}</span>
+  {% endif %}
+</div>
+{%- endmacro %}
+
+{% macro poster_url(e) -%}{{ url_for('event_poster', event_id=e.id, v=e.poster_at.timestamp()|int) }}{%- endmacro %}
+
+{% macro state_note(state) -%}
+{% if state == 'past' %}This event has already taken place.
+{% elif state == 'closed' %}Registration is currently closed.
+{% elif state == 'deadline' %}The registration deadline has passed.
+{% endif %}
 {%- endmacro %}

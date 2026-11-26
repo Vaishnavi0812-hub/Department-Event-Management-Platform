@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}My registrations{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <h1 class="h3 mb-0">My registrations</h1>
+  {% if regs %}<a class="btn btn-outline-secondary btn-sm" href="{{ url_for('calendar_ics') }}"><i class="bi bi-calendar-plus me-1"></i>All upcoming events (.ics)</a>{% endif %}
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-8">
+    {% if regs %}
+    <div class="list-group shadow-sm">
+      {% for r in regs %}
+      {% set past = r.event_date < today %}
+      <div class="list-group-item p-3 {{ 'opacity-75' if past }}">
+        <div class="d-flex flex-wrap justify-content-between gap-2">
+          <div class="min-w-0">
+            <div class="d-flex flex-wrap gap-1 mb-1">
+              {% if r.status == 'waitlisted' %}<span class="badge text-bg-warning">Waitlist #{{ r.waitlist_pos }}</span>
+              {% elif r.checked_in_at %}<span class="badge text-bg-success"><i class="bi bi-check2 me-1"></i>Attended</span>
+              {% else %}<span class="badge text-bg-primary bg-opacity-75">Seat confirmed</span>{% endif %}
+              {% if past %}<span class="badge text-bg-secondary">Past</span>{% endif %}
+            </div>
+            <a class="fw-semibold text-decoration-none" href="{{ url_for('event_detail', event_id=r.event_id) }}">{{ r.title }}</a>
+            <div class="meta-list small text-body-secondary mt-1">
+              <span><i class="bi bi-calendar3 me-1"></i>{{ r.event_date.strftime('%a, %d %b %Y') }}</span>
+              {% if time_range(r) %}<span><i class="bi bi-clock me-1"></i>{{ time_range(r) }}</span>{% endif %}
+              <span><i class="bi bi-geo-alt me-1"></i>{{ r.venue or 'Venue TBA' }}</span>
+            </div>
+            <div class="small text-body-secondary mt-1">{{ r.student_name }} · {{ r.student_email }} · code <code>{{ r.cancel_code }}</code></div>
+          </div>
+          {% if not past %}
+          <div class="d-flex align-items-start gap-2">
+            <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('event_ics', event_id=r.event_id) }}" title="Add to calendar" aria-label="Add {{ r.title }} to calendar"><i class="bi bi-calendar-plus"></i></a>
+            <form method="post" action="{{ url_for('my_registration_cancel', reg_id=r.id) }}" class="m-0"
+                  onsubmit="return confirm('Cancel your registration for this event?');">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-sm btn-outline-danger" type="submit">{{ 'Leave waitlist' if r.status == 'waitlisted' else 'Cancel' }}</button>
+            </form>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="card border-0 shadow-sm"><div class="card-body p-4 text-center text-body-secondary">
+      <i class="bi bi-ticket-perforated display-6 d-block mb-2"></i>
+      No registrations saved in this browser yet. Register for an event, or add one you made elsewhere using its code.
+      <div class="mt-3"><a class="btn btn-primary" href="{{ url_for('index') }}">Browse events</a></div>
+    </div></div>
+    {% endif %}
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card border-0 shadow-sm">
+      <div class="card-body p-4">
+        <h2 class="h6 mb-2">Add a registration</h2>
+        <p class="small text-body-secondary">Registered on another device? Enter the email and cancellation code you got,
+          and it will appear here. Codes keep your registrations private.</p>
+        <form method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="mb-2">
+            <label class="form-label small" for="email">Email</label>
+            <input class="form-control" id="email" name="email" type="email" required value="{{ email }}">
+          </div>
+          <div class="mb-3">
+            <label class="form-label small" for="code">Cancellation code</label>
+            <input class="form-control text-uppercase font-monospace" id="code" name="code" required maxlength="16" placeholder="e.g. 3FA9C21B">
+          </div>
+          <button class="btn btn-outline-primary w-100" type="submit">Add to my list</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
