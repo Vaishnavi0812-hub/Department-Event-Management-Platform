@@ -21,6 +21,15 @@
 {%- endmacro %}
 
 {% macro register_form(e, next_url, waitlist=false) -%}
+{% if student %}
+<form method="post" action="{{ url_for('register', event_id=e.id) }}" class="d-flex flex-wrap align-items-center gap-2">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="next" value="{{ next_url }}">
+  <button class="btn {{ 'btn-warning' if waitlist else 'btn-gradient' }} px-4" type="submit">
+    <i class="bi {{ 'bi-hourglass-split' if waitlist else 'bi-lightning-charge-fill' }} me-1"></i>{{ 'Join waitlist' if waitlist else 'Register in one click' }}</button>
+  <span class="small text-body-secondary">as {{ student.name }} ({{ student.email }})</span>
+</form>
+{% else %}
 <form method="post" action="{{ url_for('register', event_id=e.id) }}" class="row g-2">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="next" value="{{ next_url }}">
@@ -29,7 +38,9 @@
   <div class="col-sm-3 d-grid">
     <button class="btn {{ 'btn-warning' if waitlist else 'btn-primary' }}" type="submit">{{ 'Join waitlist' if waitlist else 'Register' }}</button>
   </div>
+  <div class="col-12 small text-body-secondary">Have an account? <a href="{{ url_for('login', next=next_url) }}">Log in</a> to register in one click and earn points.</div>
 </form>
+{% endif %}
 {%- endmacro %}
 
 {# Time · venue · deadline, one line, for cards and lists. #}

@@ -1,12 +1,27 @@
-{% extends "base.html" %}
+{% extends "admin_base.html" %}
 {% from "_macros.html" import seat_bar with context %}
 {% block title %}Dashboard{% endblock %}
-{% block head %}
+{% block admin_head %}
 <style>
-  .viz-root { --series-1: #257de0; --grid: var(--bs-border-color); }
-  [data-bs-theme="dark"] .viz-root { --series-1: #338ced; }
-  .stat .value { font-size: 2rem; font-weight: 700; line-height: 1.1; }
-  .stat .label { font-size: .8rem; color: var(--bs-secondary-color); text-transform: uppercase; letter-spacing: .04em; }
+  .viz-root { --series-1: #257de0; --series-2: #f47230; --grid: var(--bs-border-color); }
+  [data-bs-theme="dark"] .viz-root { --series-1: #338ced; --series-2: #e76624; }
+  .stat .value { font-size: 1.9rem; font-weight: 800; line-height: 1.1; letter-spacing: -.02em; }
+  .stat .label { font-size: .75rem; color: var(--bs-secondary-color); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+  .welcome { color: #fff; background: linear-gradient(135deg, #4338ca 0%, #6d28d9 60%, #a21caf 100%); }
+
+  /* Grouped columns: seats vs attended per held event */
+  .groups { position: relative; height: 10rem; display: flex; align-items: flex-end; gap: 1rem; border-bottom: 1px solid var(--grid); margin-left: 2rem; }
+  .groups .gridline { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--grid); pointer-events: none; }
+  .groups .gridline span { position: absolute; left: -2rem; width: 1.6rem; text-align: right; top: -.55rem; font-size: .7rem; color: var(--bs-secondary-color); }
+  .groups .grp { flex: 1 1 0; height: 100%; display: flex; align-items: flex-end; gap: 2px; }
+  .groups .hit { flex: 1 1 0; height: 100%; display: flex; align-items: flex-end; }
+  .groups .bar { width: 100%; border-radius: 4px 4px 0 0; }
+  .groups .s1 { background: var(--series-1); } .groups .s2 { background: var(--series-2); }
+  .groups .hit:hover .bar, .groups .hit:focus .bar { filter: brightness(1.15); }
+  .grp-labels { display: flex; gap: 1rem; margin: .3rem 0 0 2rem; font-size: .7rem; color: var(--bs-secondary-color); }
+  .grp-labels span { flex: 1 1 0; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .legend { display: flex; gap: 1rem; font-size: .8rem; color: var(--bs-secondary-color); }
+  .legend i { display: inline-block; width: .7rem; height: .7rem; border-radius: 3px; margin-right: .35rem; vertical-align: -1px; }
 
   /* Column chart: registrations per day */
   .cols { position: relative; height: 10rem; display: flex; align-items: flex-end; gap: 2px;
@@ -28,27 +43,36 @@
   .hbar .num { font-variant-numeric: tabular-nums; text-align: right; font-size: .85rem; }
 </style>
 {% endblock %}
-{% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-  <h1 class="h3 mb-0">Dashboard</h1>
-  <a class="btn btn-primary" href="{{ url_for('add_event') }}"><i class="bi bi-plus-lg me-1"></i>Add event</a>
-</div>
+{% block admin_content %}
+<div class="card border-0 shadow-sm welcome mb-4 overflow-hidden"><div class="card-body p-4 d-flex flex-wrap justify-content-between align-items-center gap-3">
+  <div>
+    <div class="eyebrow opacity-75">{{ today.strftime('%A, %d %B %Y') }}</div>
+    <h1 class="h3 mb-1">Admin overview</h1>
+    <div class="opacity-75 small">{{ t.upcoming }} upcoming event{{ 's' if t.upcoming != 1 }} · {{ t.checked_in_today }} checked in today · {{ t.new_students }} new student{{ 's' if t.new_students != 1 }} this week</div>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a class="btn btn-light" href="{{ url_for('add_event') }}"><i class="bi bi-plus-lg me-1"></i>New event</a>
+    <a class="btn btn-outline-light" href="{{ url_for('admin_scan') }}"><i class="bi bi-qr-code-scan me-1"></i>Scan tickets</a>
+    <a class="btn btn-outline-light" href="{{ url_for('admin_announcements') }}"><i class="bi bi-megaphone me-1"></i>Announce</a>
+  </div>
+</div></div>
 
 <div class="row g-3 mb-4">
-  <div class="col-6 col-lg-3"><div class="card border-0 shadow-sm h-100"><div class="card-body stat">
-    <div class="label">Upcoming events</div><div class="value">{{ t.upcoming }}</div>
-    <div class="small text-body-secondary">{{ t.events }} in total</div></div></div></div>
-  <div class="col-6 col-lg-3"><div class="card border-0 shadow-sm h-100"><div class="card-body stat">
-    <div class="label">Seats taken</div><div class="value">{{ t.confirmed }}</div>
-    <div class="small text-body-secondary">confirmed registrations</div></div></div></div>
-  <div class="col-6 col-lg-3"><div class="card border-0 shadow-sm h-100"><div class="card-body stat">
-    <div class="label">On waitlists</div><div class="value">{{ t.waitlisted }}</div>
-    <div class="small text-body-secondary">waiting for a seat</div></div></div></div>
-  <div class="col-6 col-lg-3"><div class="card border-0 shadow-sm h-100"><div class="card-body stat">
-    <div class="label">Attendance</div>
-    <div class="value">{{ t.attendance_pct ~ '%' if t.attendance_pct is not none else '—' }}</div>
-    <div class="small text-body-secondary">{% if t.held_seats %}{{ t.held_attended }} of {{ t.held_seats }} checked in at held events{% else %}no events held yet{% endif %}</div>
+  {% for icon, tile, label, value, note in [
+      ('bi-calendar-event', 'tile-indigo', 'Upcoming', t.upcoming, t.events ~ ' events in total'),
+      ('bi-person-check', 'tile-violet', 'Seats taken', t.confirmed, 'confirmed registrations'),
+      ('bi-hourglass-split', 'tile-amber', 'Waitlisted', t.waitlisted, 'waiting for a seat'),
+      ('bi-clipboard-check', 'tile-green', 'Attendance', (t.attendance_pct ~ '%') if t.attendance_pct is not none else '—',
+         (t.held_attended ~ ' of ' ~ t.held_seats ~ ' checked in') if t.held_seats else 'no events held yet'),
+      ('bi-people', 'tile-cyan', 'Students', t.students, '+' ~ t.new_students ~ ' this week'),
+      ('bi-star-half', 'tile-rose', 'Avg rating', (t.avg_rating ~ ' ★') if t.avg_rating else '—', t.reviews ~ ' review' ~ ('s' if t.reviews != 1 else '')),
+  ] %}
+  <div class="col-6 col-md-4 col-xxl-2"><div class="card border-0 shadow-sm h-100"><div class="card-body stat">
+    <div class="d-flex justify-content-between align-items-start mb-2"><div class="label">{{ label }}</div><span class="icon-tile {{ tile }}" style="width:2rem;height:2rem;font-size:.95rem"><i class="bi {{ icon }}"></i></span></div>
+    <div class="value">{{ value }}</div>
+    <div class="small text-body-secondary">{{ note }}</div>
   </div></div></div>
+  {% endfor %}
 </div>
 
 <div class="row g-3 mb-4 viz-root">
@@ -92,6 +116,77 @@
         {% endfor %}
       </div>
       {% else %}<p class="text-body-secondary small mb-0">No events yet.</p>{% endif %}
+    </div></div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4 viz-root">
+  <div class="col-lg-7">
+    <div class="card border-0 shadow-sm h-100"><div class="card-body">
+      <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-4">
+        <div><h2 class="h6 mb-1">Turnout at recent events</h2>
+          <p class="small text-body-secondary mb-0">Seats taken vs. students checked in, last {{ turnout|length }} held events</p></div>
+        <div class="legend" aria-hidden="true"><span><i style="background: var(--series-1)"></i>Seats taken</span><span><i style="background: var(--series-2)"></i>Attended</span></div>
+      </div>
+      {% if turnout %}
+      <div class="groups" role="img" aria-label="Grouped column chart of seats taken and attendance for the last {{ turnout|length }} held events">
+        <div class="gridline" style="bottom: 100%"><span>{{ turnout_max }}</span></div>
+        {% for e in turnout %}
+        <div class="grp">
+          <div class="hit" tabindex="0" data-bs-toggle="tooltip" data-bs-title="{{ e.title }}: {{ e.registered }} seat{{ 's' if e.registered != 1 }} taken">
+            <div class="bar s1" style="height: {{ (100 * e.registered / turnout_max)|round(1) }}%"></div></div>
+          <div class="hit" tabindex="0" data-bs-toggle="tooltip" data-bs-title="{{ e.title }}: {{ e.attended }} attended{{ ' (' ~ ((100 * e.attended / e.registered)|round|int) ~ '%)' if e.registered }}">
+            <div class="bar s2" style="height: {{ (100 * e.attended / turnout_max)|round(1) }}%"></div></div>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="grp-labels" aria-hidden="true">{% for e in turnout %}<span title="{{ e.title }}">{{ e.title }}</span>{% endfor %}</div>
+      <details class="mt-3 small">
+        <summary class="text-body-secondary">Show as table</summary>
+        <table class="table table-sm mt-2 mb-0"><thead><tr><th>Event</th><th>Date</th><th class="text-end">Seats taken</th><th class="text-end">Attended</th></tr></thead>
+          <tbody>{% for e in turnout|reverse %}<tr><td>{{ e.title }}</td><td>{{ e.event_date.strftime('%d %b') }}</td><td class="text-end">{{ e.registered }}</td><td class="text-end">{{ e.attended }}</td></tr>{% endfor %}</tbody>
+        </table>
+      </details>
+      {% else %}<p class="text-body-secondary small mb-0">Turnout appears here once events have taken place.</p>{% endif %}
+    </div></div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card border-0 shadow-sm h-100"><div class="card-body">
+      <h2 class="h6 mb-3">Top-rated events</h2>
+      {% for r in top_rated %}
+      <a class="d-flex justify-content-between align-items-center gap-2 py-2 border-bottom text-reset text-decoration-none" href="{{ url_for('event_detail', event_id=r.id) }}">
+        <div class="min-w-0"><div class="fw-semibold text-truncate">{{ r.title }}</div><div class="small text-body-secondary">{{ r.event_date.strftime('%d %b %Y') }} · {{ r.n }} review{{ 's' if r.n != 1 }}</div></div>
+        <div class="text-end text-nowrap"><span class="stars">{{ stars(r.avg) }}</span> <span class="fw-semibold">{{ r.avg }}</span></div>
+      </a>
+      {% else %}<p class="small text-body-secondary mb-0">No ratings yet. Attendees can rate an event from their e-ticket after it starts.</p>{% endfor %}
+    </div></div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-lg-7">
+    <div class="card border-0 shadow-sm h-100"><div class="card-body">
+      <h2 class="h6 mb-3">Latest feedback</h2>
+      {% for f in feedback %}
+      <div class="py-2 {{ 'border-bottom' if not loop.last }}">
+        <div class="d-flex justify-content-between small"><span class="stars">{{ stars(f.rating) }}</span><span class="text-body-secondary">{{ f.created_at.strftime('%d %b') }}</span></div>
+        <div class="small">“{{ f.comment }}”</div>
+        <a class="small text-body-secondary" href="{{ url_for('event_detail', event_id=f.event_id) }}">{{ f.title }}</a>
+      </div>
+      {% else %}<p class="small text-body-secondary mb-0">Written feedback will show up here.</p>{% endfor %}
+    </div></div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card border-0 shadow-sm h-100"><div class="card-body">
+      <div class="d-flex justify-content-between align-items-center mb-3"><h2 class="h6 mb-0">Most active students</h2><a class="small" href="{{ url_for('leaderboard') }}">Leaderboard →</a></div>
+      {% for s in leaders %}
+      <div class="d-flex align-items-center gap-2 py-2 {{ 'border-bottom' if not loop.last }}">
+        <span class="fw-bold text-body-secondary" style="width:1.2rem">{{ loop.index }}</span>
+        <span class="avatar">{{ s.name[:1]|upper }}</span>
+        <div class="flex-grow-1 min-w-0"><div class="fw-semibold text-truncate">{{ s.name }}</div><div class="small text-body-secondary">{{ s.attended }} attended · {{ s.reviews }} review{{ 's' if s.reviews != 1 }}</div></div>
+        <span class="badge rounded-pill text-bg-primary">{{ s.points }} pts</span>
+      </div>
+      {% else %}<p class="small text-body-secondary mb-0">No student points yet.</p>{% endfor %}
     </div></div>
   </div>
 </div>

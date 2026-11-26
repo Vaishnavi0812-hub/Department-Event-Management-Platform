@@ -13,9 +13,28 @@ event-platform/
 ```
 
 ## Features
-- **Bootstrap 5 UI**: responsive event cards, seat progress bars, dark mode toggle (remembered per browser)
+- **Modern campus UI** (Bootstrap 5 + custom indigo/violet theme): hero home page with live stats,
+  responsive event cards, seat progress bars, dark mode toggle (remembered per browser)
+- **Two separate logins**
+  - **Students** sign up at `/signup` (name, email, password, optional roll no / department / year) and log in at `/login`.
+    Logged-in students register in one click. They get a personal dashboard (`/me`), a profile page and a password change form
+  - **Admin** logs in at `/admin/login` (credentials from the `app-secrets` Secret) and gets an admin area with a sidebar
+  - **Guests** can still register with just name + email, as before
+  - Passwords are hashed (werkzeug scrypt). Failed logins are limited to 10 per IP per 15 minutes,
+    counted in Postgres so the limit holds across workers and replicas
+- **QR e-tickets**: every registration has a ticket (`/tickets/<code>`) with a QR code. The admin checks people in at
+  `/admin/scan` with the in-page camera scanner (Chrome/Edge, HTTPS or localhost), a phone camera
+  (the QR opens the check-in page), a USB barcode scanner, or by typing the code
+- **Feedback & ratings**: from the event day on, attendees rate the event (1–5★) and comment from their ticket.
+  Averages and comments show on the event page and the dashboard
+- **Certificates**: checked-in attendees get a printable A4 certificate of participation, with a QR code that
+  links to a public verification page (`/verify/<code>`)
+- **Announcements** (admin): shown on the home page and every student dashboard, with optional pin and expiry date
+- **Points, badges & leaderboard**: +10 per attended event, +2 per confirmed registration, +3 per feedback;
+  6 badges (First Step, Regular, Event Champion, Explorer, Voice of the Crowd, Early Bird); public `/leaderboard`
+  (students can opt out). Student dashboards also show "Recommended for you" events
 - **Search & filter**: free-text search (title/description/venue), category filter, upcoming / past / all
-- **Admin login**: only the admin can add, edit or delete events and see who registered
+- **Admin-only actions**: only the admin can add, edit or delete events and see who registered
 - **Edit / delete events**: the seat limit can't be lowered below the number of confirmed seats
 - **Richer events**: start/end time, organizer, speaker, registration deadline, and a poster image
   (PNG/JPEG/GIF/WebP, max 2 MB, stored in Postgres so every replica can serve it)
@@ -23,8 +42,10 @@ event-platform/
   admin removal, or a higher seat limit) the earliest waitlisted student gets it automatically
 - **Attendee list + CSV export** per event (admin only), with status, check-in and remove buttons
 - **Attendance**: the admin checks students in on the event page. Attendance shows on the dashboard and in the CSV
-- **Admin dashboard** (`/admin`): totals, attendance rate, registrations per day (30 days),
-  seats by category, fill level of upcoming events, latest sign-ups
+- **Admin dashboard** (`/admin`): KPIs (upcoming, seats, waitlist, attendance, students, average rating),
+  registrations per day (30 days), seats by category, turnout (seats vs attended) at recent events,
+  top-rated events, latest feedback, most active students, fill level of upcoming events, latest sign-ups.
+  There is also a student list (`/admin/students`) with search and per-student stats
 - **My registrations**: each browser remembers the registrations made in it. Students can add
   registrations made elsewhere by entering the email and cancellation code, then cancel or leave the waitlist from that list.
   An email alone is not enough to see registrations, because emails are not verified
@@ -48,10 +69,19 @@ event-platform/
 | `GET/POST /my-registrations` | This browser's registrations; add one with email + code |
 | `POST /my-registrations/<rid>/cancel` | Cancel one of this browser's registrations |
 | `GET/POST /cancel` | Cancel a registration with email + cancellation code |
-| `GET/POST /login`, `POST /logout` | Admin session |
+| `GET/POST /signup`, `GET/POST /login` | Student sign-up / login |
+| `GET/POST /admin/login`, `POST /logout` | Admin login / log out (either role) |
+| `GET /me`, `GET/POST /me/profile` | Student dashboard; profile + password change |
+| `GET /leaderboard` | Points leaderboard |
+| `GET /tickets/<code>`, `GET /tickets/<code>/qr.svg` | E-ticket page and its QR code |
+| `POST /tickets/<code>/feedback` | Rate an event (from the event day on) |
+| `GET /tickets/<code>/certificate`, `GET /verify/<code>` | Printable certificate (after check-in); public verification |
+| `GET /admin/scan`, `GET/POST /admin/checkin/<code>` | Ticket scanner and check-in confirmation (admin) |
+| `GET/POST /admin/announcements` | Publish / delete announcements (admin) |
+| `GET /admin/students` | Student accounts with stats (admin) |
 | `GET /api/events` | JSON list (same `q` / `category` / `when` params, default `all`) |
 | `GET /api/events/<id>` | JSON for one event |
-| `POST /api/events/<id>/register` | `{"name": "...", "email": "..."}` → returns `cancel_code`, `status` (`confirmed`/`waitlisted`) and `waitlist_position` |
+| `POST /api/events/<id>/register` | `{"name": "...", "email": "..."}` → returns `cancel_code`, `ticket_code`, `status` (`confirmed`/`waitlisted`) and `waitlist_position` |
 | `POST /api/registrations/cancel` | `{"email": "...", "code": "..."}` |
 | `GET /api/config` | Shows the ConfigMap values the app is running with |
 | `GET /health` | Readiness check (verifies DB connectivity) |

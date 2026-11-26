@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Create account{% endblock %}
+{% block content %}
+<div class="row justify-content-center g-4 py-lg-3 align-items-center">
+  <div class="col-lg-5 d-none d-lg-block">
+    <span class="eyebrow text-primary">Student account</span>
+    <h1 class="display-6 mt-2 mb-3">Your campus events,<br>all in one place.</h1>
+    <ul class="list-unstyled d-grid gap-3 mt-4">
+      <li class="d-flex gap-3"><span class="icon-tile tile-indigo"><i class="bi bi-lightning-charge-fill"></i></span>
+        <div><div class="fw-semibold">One-click registration</div><div class="small text-body-secondary">No more typing your name and email for every event.</div></div></li>
+      <li class="d-flex gap-3"><span class="icon-tile tile-violet"><i class="bi bi-qr-code"></i></span>
+        <div><div class="fw-semibold">QR e-tickets</div><div class="small text-body-secondary">Show your ticket at the door for fast check-in.</div></div></li>
+      <li class="d-flex gap-3"><span class="icon-tile tile-amber"><i class="bi bi-trophy-fill"></i></span>
+        <div><div class="fw-semibold">Points, badges &amp; leaderboard</div><div class="small text-body-secondary">Attend events and share feedback to climb the ranks.</div></div></li>
+      <li class="d-flex gap-3"><span class="icon-tile tile-green"><i class="bi bi-award-fill"></i></span>
+        <div><div class="fw-semibold">Participation certificates</div><div class="small text-body-secondary">Download a verifiable certificate for every event you attend.</div></div></li>
+    </ul>
+  </div>
+  <div class="col-md-9 col-lg-6">
+    <div class="card border-0 shadow-sm">
+      <div class="card-body p-4 p-md-5">
+        <h2 class="h4 mb-1">Create your account</h2>
+        <p class="text-body-secondary small mb-4">Already have one? <a href="{{ url_for('login', next=next or None) }}">Log in</a></p>
+        <form method="post" class="row g-3">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="next" value="{{ next }}">
+          <div class="col-12">
+            <label class="form-label" for="name">Full name</label>
+            <input class="form-control" id="name" name="name" required maxlength="150" autocomplete="name" value="{{ f.name or '' }}">
+          </div>
+          <div class="col-12">
+            <label class="form-label" for="email">Email</label>
+            <input class="form-control" id="email" name="email" type="email" required maxlength="200" autocomplete="email" value="{{ f.email or '' }}">
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label" for="roll_no">Roll number <span class="text-body-secondary small">(optional)</span></label>
+            <input class="form-control" id="roll_no" name="roll_no" maxlength="40" value="{{ f.roll_no or '' }}">
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label" for="year_of_study">Year <span class="text-body-secondary small">(optional)</span></label>
+            <select class="form-select" id="year_of_study" name="year_of_study">
+              <option value="">—</option>
+              {% for y in range(1, 7) %}<option value="{{ y }}" {{ 'selected' if (f.year_of_study or '')|string == y|string }}>Year {{ y }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-12">
+            <label class="form-label" for="department">Department / programme <span class="text-body-secondary small">(optional)</span></label>
+            <input class="form-control" id="department" name="department" maxlength="150" placeholder="e.g. MCA" value="{{ f.department or '' }}">
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label" for="password">Password</label>
+            <input class="form-control" id="password" name="password" type="password" required minlength="8" autocomplete="new-password">
+            <div class="form-text">At least 8 characters.</div>
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label" for="confirm">Confirm password</label>
+            <input class="form-control" id="confirm" name="confirm" type="password" required minlength="8" autocomplete="new-password">
+          </div>
+          <div class="col-12">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="show_on_leaderboard" name="show_on_leaderboard" value="1"
+                     {{ 'checked' if not f or f.show_on_leaderboard }}>
+              <label class="form-check-label" for="show_on_leaderboard">Show my name on the public leaderboard</label>
+            </div>
+          </div>
+          <div class="col-12"><button class="btn btn-gradient w-100 py-2" type="submit">Create account</button></div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

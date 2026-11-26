@@ -1,0 +1,72 @@
+{% extends "admin_base.html" %}
+{% block title %}Scan tickets{% endblock %}
+{% block admin_content %}
+<h1 class="h3 mb-3">Scan &amp; check in</h1>
+<div class="row g-4">
+  <div class="col-xl-7">
+    <div class="card border-0 shadow-sm"><div class="card-body p-4">
+      <div id="camWrap" class="d-none mb-3">
+        <video id="cam" class="w-100 rounded-3 bg-dark" style="max-height: 22rem; object-fit: cover" playsinline muted></video>
+        <div class="small text-body-secondary mt-2" id="camStatus">Point the camera at a ticket QR code…</div>
+      </div>
+      <div class="d-flex flex-wrap gap-2 mb-4">
+        <button class="btn btn-gradient" type="button" id="startCam"><i class="bi bi-camera me-1"></i>Scan with camera</button>
+        <button class="btn btn-outline-secondary d-none" type="button" id="stopCam">Stop camera</button>
+      </div>
+      <form method="get" action="{{ url_for('admin_checkin_lookup') }}" class="d-flex gap-2">
+        <input class="form-control font-monospace text-uppercase" name="code" placeholder="…or type the ticket code" aria-label="Ticket code" required autofocus maxlength="200" autocomplete="off">
+        <button class="btn btn-primary text-nowrap" type="submit">Look up</button>
+      </form>
+      <p class="small text-body-secondary mt-3 mb-0" id="camHelp">
+        <i class="bi bi-info-circle me-1"></i>In-page scanning works in Chrome/Edge (desktop or Android) over HTTPS or localhost.
+        Anywhere else, scan the QR with your phone's camera app: it opens this check-in page directly (log in as admin on the phone first).
+        A USB/Bluetooth barcode scanner also works: it types the code into the box.</p>
+    </div></div>
+  </div>
+  <div class="col-xl-5">
+    <div class="card border-0 shadow-sm"><div class="card-body p-4">
+      <h2 class="h6 mb-3">Today's events</h2>
+      {% for e in today_events %}
+      <a class="d-block text-reset text-decoration-none mb-3" href="{{ url_for('event_detail', event_id=e.id) }}#registrations">
+        <div class="d-flex justify-content-between"><span class="fw-semibold">{{ e.title }}</span><span class="small text-body-secondary">{{ time_range(e) }}</span></div>
+        <div class="d-flex justify-content-between small text-body-secondary mb-1"><span>{{ e.attended }} of {{ e.registered }} checked in</span>
+          <span>{{ ((100 * e.attended / e.registered)|round|int) if e.registered else 0 }}%</span></div>
+        <div class="progress"><div class="progress-bar bg-success" style="width: {{ (100 * e.attended / e.registered) if e.registered else 0 }}%"></div></div>
+      </a>
+      {% else %}
+      <p class="small text-body-secondary mb-0">No events today. You can still check in tickets for other days.</p>
+      {% endfor %}
+    </div></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  (function () {
+    var start = document.getElementById("startCam"), stop = document.getElementById("stopCam");
+    var wrap = document.getElementById("camWrap"), video = document.getElementById("cam"), status = document.getElementById("camStatus");
+    var stream = null, timer = null;
+    if (!("BarcodeDetector" in window) || !navigator.mediaDevices) { start.disabled = true; start.title = "Not supported in this browser"; return; }
+    var detector = new BarcodeDetector({ formats: ["qr_code"] });
+    function halt() {
+      if (timer) clearInterval(timer);
+      if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+      stream = null; wrap.classList.add("d-none"); stop.classList.add("d-none"); start.classList.remove("d-none");
+    }
+    start.addEventListener("click", function () {
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }).then(function (s) {
+        stream = s; video.srcObject = s; video.play();
+        wrap.classList.remove("d-none"); stop.classList.remove("d-none"); start.classList.add("d-none");
+        timer = setInterval(function () {
+          detector.detect(video).then(function (codes) {
+            if (!codes.length) return;
+            status.textContent = "Found a code, opening…"; halt();
+            window.location = "{{ url_for('admin_checkin_lookup') }}?code=" + encodeURIComponent(codes[0].rawValue);
+          }).catch(function () {});
+        }, 300);
+      }).catch(function (err) { status.textContent = "Camera unavailable: " + err.message; wrap.classList.remove("d-none"); });
+    });
+    stop.addEventListener("click", halt);
+  })();
+</script>
+{% endblock %}

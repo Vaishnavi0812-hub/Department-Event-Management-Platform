@@ -1,6 +1,6 @@
-{% extends "base.html" %}
+{% extends "admin_base.html" %}
 {% block title %}{{ 'Edit event' if editing else 'Add event' }}{% endblock %}
-{% block content %}
+{% block admin_content %}
 <nav aria-label="breadcrumb">
   <ol class="breadcrumb">
     <li class="breadcrumb-item"><a href="{{ url_for('index') }}">Events</a></li>

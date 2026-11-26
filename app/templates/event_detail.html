@@ -21,6 +21,8 @@
           {% if past %}<span class="badge text-bg-secondary">Past event</span>{% endif %}
         </div>
         <h1 class="h3 mb-1">{{ e.title }}</h1>
+        {% if rating.n %}<div class="small mb-1"><span class="stars">{{ stars(rating.avg) }}</span>
+          <span class="fw-semibold">{{ rating.avg }}</span> <span class="text-body-secondary">({{ rating.n }} rating{{ 's' if rating.n != 1 }})</span></div>{% endif %}
         <div class="meta-list text-body-secondary">
           <span><i class="bi bi-calendar3 me-1"></i>{{ e.event_date.strftime('%A, %d %B %Y') }}</span>
           {% if time_range(e) %}<span><i class="bi bi-clock me-1"></i>{{ time_range(e) }}</span>{% endif %}
@@ -49,21 +51,54 @@
 
 <div class="card border-0 shadow-sm mb-4">
   <div class="card-body p-4">
-    <h2 class="h5 mb-3"><i class="bi bi-person-plus me-2"></i>Register</h2>
-    {% if state in ('open', 'waitlist') %}
+    <h2 class="h5 mb-3"><i class="bi bi-person-plus me-2"></i>{{ 'Your registration' if mine else 'Register' }}</h2>
+    {% if mine %}
+      <div class="d-flex flex-wrap align-items-center gap-3">
+        {% if mine.status == 'waitlisted' %}<span class="badge text-bg-warning fs-6"><i class="bi bi-hourglass-split me-1"></i>Waitlist #{{ mine.waitlist_pos }}</span>
+        {% elif mine.checked_in_at %}<span class="badge text-bg-success fs-6"><i class="bi bi-check2-circle me-1"></i>Attended</span>
+        {% else %}<span class="badge text-bg-success fs-6"><i class="bi bi-check2 me-1"></i>You're going!</span>{% endif %}
+        <a class="btn btn-gradient" href="{{ url_for('ticket', code=mine.ticket_code) }}"><i class="bi bi-qr-code me-1"></i>Open e-ticket</a>
+        {% if mine.checked_in_at %}<a class="btn btn-outline-success" href="{{ url_for('certificate', code=mine.ticket_code) }}"><i class="bi bi-award me-1"></i>Certificate</a>{% endif %}
+        {% if not past and not mine.checked_in_at %}
+        <form method="post" action="{{ url_for('my_registration_cancel', reg_id=mine.id) }}" class="m-0" data-confirm="Cancel your registration for {{ e.title }}?">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn btn-outline-danger" type="submit">{{ 'Leave waitlist' if mine.status == 'waitlisted' else 'Cancel registration' }}</button>
+        </form>
+        {% endif %}
+      </div>
+    {% elif state in ('open', 'waitlist') %}
       {% if state == 'waitlist' %}
       <div class="alert alert-warning py-2 small"><i class="bi bi-hourglass me-1"></i>This event is full
         {%- if e.waitlisted %} ({{ e.waitlisted }} already waiting){% endif %}. Join the waitlist and you'll get a
         seat automatically, in order, if someone cancels.</div>
       {% endif %}
       {{ register_form(e, url_for('event_detail', event_id=e.id), waitlist=state == 'waitlist') }}
-      <p class="small text-body-secondary mt-2 mb-0">You'll get a cancellation code, and this browser will list the
-        registration under <a href="{{ url_for('my_registrations') }}">My registrations</a>.</p>
+      {% if not student %}
+      <p class="small text-body-secondary mt-2 mb-0">Guests get a cancellation code and an e-ticket saved under
+        <a href="{{ url_for('my_registrations') }}">My tickets</a> in this browser.</p>
+      {% endif %}
     {% else %}
       <p class="mb-0 text-body-secondary">{{ state_note(state) }}</p>
     {% endif %}
   </div>
 </div>
+
+{% if reviews %}
+<div class="card border-0 shadow-sm mb-4">
+  <div class="card-body p-4">
+    <h2 class="h5 mb-3"><i class="bi bi-chat-quote me-2"></i>What attendees said</h2>
+    <div class="row row-cols-1 row-cols-md-2 g-3">
+      {% for r in reviews %}
+      <div class="col"><div class="p-3 rounded-3 h-100" style="background: var(--bs-secondary-bg)">
+        <div class="stars small">{{ stars(r.rating) }}</div>
+        <div class="small mt-1">“{{ r.comment }}”</div>
+        <div class="small text-body-tertiary mt-1">{{ r.created_at.strftime('%d %b %Y') }}</div>
+      </div></div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endif %}
 
 {% if is_admin %}
 <div class="card border-0 shadow-sm" id="registrations">
@@ -82,7 +117,8 @@
         {% for r in regs %}
         <tr>
           <td class="text-body-secondary">{{ loop.index }}</td>
-          <td>{{ r.student_name }}</td>
+          <td><a class="text-reset" href="{{ url_for('ticket', code=r.ticket_code) }}" title="Open ticket">{{ r.student_name }}</a>
+            {% if r.student_id %}<span class="badge text-bg-primary bg-opacity-50 ms-1" title="Has a student account">account</span>{% endif %}</td>
           <td>{{ r.student_email }}</td>
           <td>
             {% if r.status == 'waitlisted' %}<span class="badge text-bg-warning">Waitlist #{{ r.waitlist_pos }}</span>

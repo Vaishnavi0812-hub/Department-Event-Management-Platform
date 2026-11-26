@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Profile{% endblock %}
+{% block content %}
+<nav aria-label="breadcrumb"><ol class="breadcrumb">
+  <li class="breadcrumb-item"><a href="{{ url_for('student_home') }}">My dashboard</a></li>
+  <li class="breadcrumb-item active" aria-current="page">Profile</li>
+</ol></nav>
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="card border-0 shadow-sm"><div class="card-body p-4">
+      <div class="d-flex align-items-center gap-3 mb-4">
+        <span class="avatar lg">{{ student.name[:1]|upper }}</span>
+        <div><h1 class="h4 mb-0">{{ student.name }}</h1><div class="text-body-secondary small">{{ student.email }} · member since {{ student.created_at.strftime('%b %Y') }}</div></div>
+      </div>
+      <form method="post" class="row g-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="profile">
+        <div class="col-12">
+          <label class="form-label" for="name">Full name</label>
+          <input class="form-control" id="name" name="name" required maxlength="150" value="{{ f.name or '' }}">
+        </div>
+        <div class="col-sm-6">
+          <label class="form-label" for="roll_no">Roll number</label>
+          <input class="form-control" id="roll_no" name="roll_no" maxlength="40" value="{{ f.roll_no or '' }}">
+        </div>
+        <div class="col-sm-6">
+          <label class="form-label" for="year_of_study">Year</label>
+          <select class="form-select" id="year_of_study" name="year_of_study">
+            <option value="">—</option>
+            {% for y in range(1, 7) %}<option value="{{ y }}" {{ 'selected' if (f.year_of_study or '')|string == y|string }}>Year {{ y }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="col-12">
+          <label class="form-label" for="department">Department / programme</label>
+          <input class="form-control" id="department" name="department" maxlength="150" value="{{ f.department or '' }}">
+        </div>
+        <div class="col-12">
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" role="switch" id="show_on_leaderboard" name="show_on_leaderboard" value="1" {{ 'checked' if f.show_on_leaderboard in (true, '1') }}>
+            <label class="form-check-label" for="show_on_leaderboard">Show me on the public leaderboard</label>
+          </div>
+        </div>
+        <div class="col-12"><button class="btn btn-primary" type="submit">Save profile</button></div>
+      </form>
+    </div></div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card border-0 shadow-sm"><div class="card-body p-4">
+      <h2 class="h5 mb-3"><i class="bi bi-key me-2"></i>Change password</h2>
+      <form method="post" class="d-grid gap-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="password">
+        <div><label class="form-label" for="current">Current password</label>
+          <input class="form-control" id="current" name="current" type="password" required autocomplete="current-password"></div>
+        <div><label class="form-label" for="password">New password</label>
+          <input class="form-control" id="password" name="password" type="password" required minlength="8" autocomplete="new-password"></div>
+        <div><label class="form-label" for="confirm">Confirm new password</label>
+          <input class="form-control" id="confirm" name="confirm" type="password" required minlength="8" autocomplete="new-password"></div>
+        <button class="btn btn-outline-primary" type="submit">Change password</button>
+      </form>
+    </div></div>
+  </div>
+</div>
+{% endblock %}

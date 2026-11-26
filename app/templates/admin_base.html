@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block head %}
+<style>
+  .admin-side .nav-link { color: var(--bs-secondary-color); border-radius: .6rem; padding: .55rem .8rem; font-weight: 500; display: flex; align-items: center; gap: .6rem; }
+  .admin-side .nav-link:hover { background: var(--bs-secondary-bg); color: var(--bs-body-color); }
+  .admin-side .nav-link.active { background: var(--bs-primary-bg-subtle); color: var(--brand-ink); font-weight: 600; }
+  @media (max-width: 991.98px) { .admin-side .nav { flex-direction: row !important; flex-wrap: nowrap; overflow-x: auto; } .admin-side .nav-link { white-space: nowrap; } }
+</style>
+{% block admin_head %}{% endblock %}
+{% endblock %}
+{% block content %}
+{% set ep = request.endpoint or '' %}
+<div class="row g-4">
+  <aside class="col-lg-3 admin-side" style="max-width: 15rem">
+    <div class="card border-0 shadow-sm position-sticky" style="top: 5rem"><div class="card-body p-2">
+      <div class="px-2 pt-2 pb-1 eyebrow text-body-secondary d-none d-lg-block">Admin</div>
+      <nav class="nav flex-column gap-1">
+        <a class="nav-link {{ 'active' if ep == 'dashboard' }}" href="{{ url_for('dashboard') }}"><i class="bi bi-grid-1x2"></i>Overview</a>
+        <a class="nav-link {{ 'active' if ep == 'add_event' }}" href="{{ url_for('add_event') }}"><i class="bi bi-plus-circle"></i>New event</a>
+        <a class="nav-link" href="{{ url_for('index', when='all') }}"><i class="bi bi-calendar-event"></i>All events</a>
+        <a class="nav-link {{ 'active' if ep in ('admin_scan', 'admin_checkin') }}" href="{{ url_for('admin_scan') }}"><i class="bi bi-qr-code-scan"></i>Scan tickets</a>
+        <a class="nav-link {{ 'active' if ep == 'admin_announcements' }}" href="{{ url_for('admin_announcements') }}"><i class="bi bi-megaphone"></i>Announcements</a>
+        <a class="nav-link {{ 'active' if ep == 'admin_students' }}" href="{{ url_for('admin_students') }}"><i class="bi bi-people"></i>Students</a>
+        <a class="nav-link" href="{{ url_for('leaderboard') }}"><i class="bi bi-trophy"></i>Leaderboard</a>
+      </nav>
+    </div></div>
+  </aside>
+  <div class="col-lg">{% block admin_content %}{% endblock %}</div>
+</div>
+{% endblock %}

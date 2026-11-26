@@ -10,10 +10,14 @@ import threading
 from datetime import date, datetime, time, timedelta, timezone
 from functools import wraps
 
+
 import psycopg2
 import psycopg2.extras
-from flask import (Flask, Response, abort, flash, jsonify, redirect, render_template, request,
+import qrcode
+import qrcode.image.svg
+from flask import (Flask, Response, abort, flash, g, jsonify, redirect, render_template, request,
                    session, url_for)
+from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
 app.secret_key = os.getenv("FLASK_SECRET_KEY", "dev-secret-change-me")
@@ -74,6 +78,44 @@ ALTER TABLE events ADD COLUMN IF NOT EXISTS speaker      VARCHAR(200);
 ALTER TABLE events ADD COLUMN IF NOT EXISTS reg_deadline DATE;
 ALTER TABLE registrations ADD COLUMN IF NOT EXISTS status VARCHAR(12) NOT NULL DEFAULT 'confirmed';
 ALTER TABLE registrations ADD COLUMN IF NOT EXISTS checked_in_at TIMESTAMP;
+CREATE TABLE IF NOT EXISTS students (
+    id                  SERIAL PRIMARY KEY,
+    name                VARCHAR(150) NOT NULL,
+    email               VARCHAR(200) NOT NULL UNIQUE,
+    password_hash       VARCHAR(255) NOT NULL,
+    roll_no             VARCHAR(40),
+    department          VARCHAR(150),
+    year_of_study       SMALLINT,
+    show_on_leaderboard BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at          TIMESTAMP NOT NULL DEFAULT NOW()
+);
+ALTER TABLE registrations ADD COLUMN IF NOT EXISTS student_id INTEGER REFERENCES students(id) ON DELETE SET NULL;
+ALTER TABLE registrations ADD COLUMN IF NOT EXISTS ticket_code VARCHAR(16);
+UPDATE registrations SET ticket_code = upper(substr(md5(random()::text || id::text || clock_timestamp()::text), 1, 12))
+ WHERE ticket_code IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_registrations_ticket ON registrations (ticket_code);
+CREATE INDEX IF NOT EXISTS idx_registrations_student ON registrations (student_id);
+CREATE TABLE IF NOT EXISTS feedback (
+    registration_id INTEGER PRIMARY KEY REFERENCES registrations(id) ON DELETE CASCADE,
+    event_id        INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    rating          SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    comment         TEXT,
+    created_at      TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS login_failures (
+    key VARCHAR(255) NOT NULL,
+    at  TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_login_failures ON login_failures (key, at);
+CREATE TABLE IF NOT EXISTS announcements (
+    id         SERIAL PRIMARY KEY,
+    title      VARCHAR(200) NOT NULL,
+    body       TEXT,
+    level      VARCHAR(10) NOT NULL DEFAULT 'info',
+    pinned     BOOLEAN NOT NULL DEFAULT FALSE,
+    expires_on DATE,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
 CREATE TABLE IF NOT EXISTS event_posters (
     event_id   INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
     mime       VARCHAR(40) NOT NULL,
@@ -173,8 +215,23 @@ def get_event(event_id):
 
 
 # ---- Auth & CSRF ----
+# Two separate roles: the admin (credentials from the Secret) and students (self sign-up accounts).
+# A browser is logged in as at most one of them at a time.
 def is_admin():
     return session.get("admin") is True
+
+
+def current_student():
+    """The logged-in student's row (cached per request), or None."""
+    if "student" not in g:
+        sid = session.get("student_id")
+        g.student = None
+        if sid:
+            g.student = db("SELECT id, name, email, roll_no, department, year_of_study, show_on_leaderboard, "
+                           "created_at FROM students WHERE id = %s", (sid,), fetch="one")
+            if not g.student:   # account deleted
+                session.pop("student_id", None)
+    return g.student
 
 
 def admin_required(view):
@@ -182,9 +239,52 @@ def admin_required(view):
     def wrapper(*args, **kwargs):
         if not is_admin():
             flash("Please log in as admin to do that.", "warning")
-            return redirect(url_for("login", next=request.path))
+            return redirect(url_for("admin_login", next=request.full_path.rstrip("?")))
         return view(*args, **kwargs)
     return wrapper
+
+
+def student_required(view):
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        if not current_student():
+            flash("Please log in to your student account first.", "warning")
+            return redirect(url_for("login", next=request.full_path.rstrip("?")))
+        return view(*args, **kwargs)
+    return wrapper
+
+
+def start_session(**values):
+    """New session for a login (prevents session fixation); keeps this browser's guest registrations."""
+    keep = my_reg_ids()
+    session.clear()
+    session.update(values)
+    if keep:
+        session["my_regs"] = keep
+
+
+# Brute-force brake: 10 failed logins per client IP per 15 minutes, per login form. Counted in
+# Postgres so the limit holds across gunicorn workers and Kubernetes replicas.
+LOGIN_MAX_FAILS = 10
+
+
+def _fail_key(kind):
+    # remote_addr only: X-Forwarded-For is client-controlled unless a trusted proxy sets it.
+    return f"{kind}:{request.remote_addr or '?'}"
+
+
+def login_blocked(kind):
+    row = db("SELECT COUNT(*) AS n FROM login_failures WHERE key = %s AND at > NOW() - INTERVAL '15 minutes'",
+             (_fail_key(kind),), fetch="one")
+    return row["n"] >= LOGIN_MAX_FAILS
+
+
+def record_login(kind, ok):
+    if ok:
+        db("DELETE FROM login_failures WHERE key = %s", (_fail_key(kind),), fetch=None)
+    else:
+        db("WITH purge AS (DELETE FROM login_failures WHERE at < NOW() - INTERVAL '1 day') "
+           "INSERT INTO login_failures (key) VALUES (%s)", (_fail_key(kind),), fetch=None)
 
 
 def csrf_token():
@@ -238,7 +338,14 @@ def inject_globals():
     return {"dept": DEPT_NAME, "banner": WELCOME_BANNER, "reg_open": REGISTRATION_OPEN,
             "host": os.getenv("HOSTNAME", "local"), "is_admin": is_admin(), "csrf_token": csrf_token,
             "categories": EVENT_CATEGORIES, "max_reg": MAX_REGISTRATIONS, "today": date.today(),
-            "reg_state": reg_state, "time_range": fmt_time_range, "my_count": len(my_reg_ids())}
+            "reg_state": reg_state, "time_range": fmt_time_range, "my_count": len(my_reg_ids()),
+            "student": current_student(), "stars": stars}
+
+
+def stars(rating):
+    """'★★★★☆' for a (possibly fractional) rating."""
+    full = int(round(float(rating or 0)))
+    return "★" * full + "☆" * (5 - full)
 
 
 def safe_next(target):
@@ -247,27 +354,98 @@ def safe_next(target):
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
+    """Student login."""
+    if current_student():
+        return redirect(url_for("student_home"))
     if request.method == "POST":
+        if login_blocked("student"):
+            flash("Too many failed attempts. Please wait 15 minutes and try again.", "danger")
+            return render_template("login.html", mode="student", next=request.form.get("next", "")), 429
+        email = request.form.get("email", "").strip().lower()
+        row = db("SELECT id, name, password_hash FROM students WHERE email = %s", (email,), fetch="one")
+        ok = bool(row) and check_password_hash(row["password_hash"], request.form.get("password", ""))
+        record_login("student", ok)
+        if ok:
+            start_session(student_id=row["id"])
+            flash(f"Welcome back, {row['name'].split()[0]}!", "success")
+            return redirect(safe_next(request.form.get("next")) if request.form.get("next")
+                            else url_for("student_home"))
+        flash("Wrong email or password.", "danger")
+    return render_template("login.html", mode="student", next=request.values.get("next", ""),
+                           email=request.form.get("email", ""))
+
+
+@app.route("/admin/login", methods=["GET", "POST"])
+def admin_login():
+    if is_admin():
+        return redirect(url_for("dashboard"))
+    if request.method == "POST":
+        if login_blocked("admin"):
+            flash("Too many failed attempts. Please wait 15 minutes and try again.", "danger")
+            return render_template("login.html", mode="admin", next=request.form.get("next", "")), 429
         user_ok = hmac.compare_digest(request.form.get("username", ""), ADMIN_USERNAME)
         pass_ok = hmac.compare_digest(request.form.get("password", ""), ADMIN_PASSWORD)
+        record_login("admin", user_ok and pass_ok)
         if user_ok and pass_ok:
-            keep = my_reg_ids()
-            session.clear()
-            session["admin"] = True
-            if keep:
-                session["my_regs"] = keep
+            start_session(admin=True)
             flash("Logged in as admin.", "success")
-            return redirect(safe_next(request.form.get("next")))
+            return redirect(safe_next(request.form.get("next")) if request.form.get("next")
+                            else url_for("dashboard"))
         flash("Wrong username or password.", "danger")
-    return render_template("login.html", next=request.args.get("next", ""))
+    return render_template("login.html", mode="admin", next=request.values.get("next", ""))
+
+
+def parse_profile(form):
+    """Shared by sign-up and profile editing. Returns (values, error)."""
+    name = form.get("name", "").strip()
+    if not name:
+        return None, "Please enter your name."
+    year = form.get("year_of_study", "").strip()
+    if year and (not year.isdigit() or not 1 <= int(year) <= 6):
+        return None, "Year of study must be between 1 and 6."
+    return {"name": name[:150], "roll_no": form.get("roll_no", "").strip()[:40] or None,
+            "department": form.get("department", "").strip()[:150] or None,
+            "year_of_study": int(year) if year else None,
+            "show_on_leaderboard": form.get("show_on_leaderboard") == "1"}, None
+
+
+def check_new_password(pw, confirm):
+    if len(pw) < 8:
+        return "Your password must be at least 8 characters."
+    if pw != confirm:
+        return "The two passwords don't match."
+    return None
+
+
+@app.route("/signup", methods=["GET", "POST"])
+def signup():
+    if current_student():
+        return redirect(url_for("student_home"))
+    if request.method == "POST":
+        values, error = parse_profile(request.form)
+        email = request.form.get("email", "").strip().lower()
+        if not error and not EMAIL_RE.match(email):
+            error = "Please enter a valid email address."
+        error = error or check_new_password(request.form.get("password", ""), request.form.get("confirm", ""))
+        if not error:
+            values.update(email=email[:200], password_hash=generate_password_hash(request.form["password"]))
+            row = db("INSERT INTO students (name, email, password_hash, roll_no, department, year_of_study, "
+                     "show_on_leaderboard) VALUES (%(name)s, %(email)s, %(password_hash)s, %(roll_no)s, "
+                     "%(department)s, %(year_of_study)s, %(show_on_leaderboard)s) "
+                     "ON CONFLICT (email) DO NOTHING RETURNING id", values, fetch="one")
+            if row:
+                start_session(student_id=row["id"])
+                flash(f"Welcome, {values['name'].split()[0]}! Your account is ready.", "success")
+                return redirect(safe_next(request.form.get("next")) if request.form.get("next")
+                                else url_for("student_home"))
+            error = "An account with that email already exists. Try logging in."
+        flash(error, "danger")
+    return render_template("signup.html", f=request.form, next=request.values.get("next", ""))
 
 
 @app.route("/logout", methods=["POST"])
 def logout():
-    keep = my_reg_ids()
-    session.clear()
-    if keep:
-        session["my_regs"] = keep
+    start_session()
     flash("Logged out.", "info")
     return redirect(url_for("index"))
 
@@ -282,16 +460,33 @@ def index():
         when = "upcoming"
     events = list_events(q, category, when)
     filtered = bool(q or category or when != "upcoming")
-    past_count = 0
-    if not events and not filtered:
-        past_count = db("SELECT COUNT(*) AS n FROM events WHERE event_date < CURRENT_DATE", fetch="one")["n"]
+    hero = db("""
+        SELECT (SELECT COUNT(*) FROM events WHERE event_date >= CURRENT_DATE) AS upcoming,
+               (SELECT COALESCE(SUM(GREATEST(e.seat_limit - (SELECT COUNT(*) FROM registrations r
+                        WHERE r.event_id = e.id AND r.status = 'confirmed'), 0)), 0)
+                  FROM events e WHERE e.event_date >= CURRENT_DATE) AS seats_left,
+               (SELECT COUNT(*) FROM events WHERE event_date < CURRENT_DATE) AS past,
+               (SELECT COUNT(*) FROM students) AS students
+    """, fetch="one")
     return render_template("index.html", events=events, q=q, category=category, when=when,
-                           filtered=filtered, past_count=past_count)
+                           filtered=filtered, past_count=hero["past"], hero=hero,
+                           announcements=active_announcements())
 
 
-REG_COLUMNS = """id, student_name, student_email, registered_at, status, checked_in_at,
+def active_announcements(limit=5):
+    return db("SELECT id, title, body, level, pinned, created_at FROM announcements "
+              "WHERE expires_on IS NULL OR expires_on >= CURRENT_DATE "
+              "ORDER BY pinned DESC, created_at DESC LIMIT %s", (limit,))
+
+
+REG_COLUMNS = """id, student_name, student_email, registered_at, status, checked_in_at, student_id, ticket_code,
        CASE WHEN status = 'waitlisted' THEN
             ROW_NUMBER() OVER (PARTITION BY event_id, status ORDER BY registered_at, id) END AS waitlist_pos"""
+
+
+def rating_summary(event_id):
+    return db("SELECT COUNT(*) AS n, ROUND(AVG(rating), 1) AS avg FROM feedback WHERE event_id = %s",
+              (event_id,), fetch="one")
 
 
 @app.route("/events/<int:event_id>")
@@ -303,7 +498,16 @@ def event_detail(event_id):
     if is_admin():
         regs = db(f"SELECT {REG_COLUMNS} FROM registrations WHERE event_id = %s "
                   "ORDER BY status = 'waitlisted', registered_at, id", (event_id,))
-    return render_template("event_detail.html", e=event, regs=regs, state=reg_state(event))
+    mine = None
+    st = current_student()
+    if st:
+        # Window first (positions across the whole event), then pick this student's row.
+        mine = db(f"SELECT * FROM (SELECT {REG_COLUMNS} FROM registrations WHERE event_id = %s) r "
+                  "WHERE r.student_id = %s", (event_id, st["id"]), fetch="one")
+    reviews = db("SELECT rating, comment, created_at FROM feedback WHERE event_id = %s AND comment <> '' "
+                 "ORDER BY created_at DESC LIMIT 6", (event_id,))
+    return render_template("event_detail.html", e=event, regs=regs, state=reg_state(event), mine=mine,
+                           rating=rating_summary(event_id), reviews=reviews)
 
 
 @app.route("/events/<int:event_id>/poster")
@@ -564,8 +768,12 @@ def export_registrations(event_id):
 
 
 # ---- Registration ----
-def do_register(event_id, name, email):
-    """Returns a dict: ok, message, and on success cancel_code, status, reg_id (+ waitlist_position).
+def new_ticket_code():
+    return secrets.token_hex(6).upper()   # 12 hex chars; printed on the e-ticket and inside its QR code
+
+
+def do_register(event_id, name, email, student_id=None):
+    """Returns a dict: ok, message, and on success cancel_code, ticket_code, status, reg_id (+ waitlist_position).
     The event row lock enforces the seat limit under concurrency; a full event puts people on the waitlist."""
     def fail(message):
         return {"ok": False, "message": message}
@@ -587,14 +795,15 @@ def do_register(event_id, name, email):
             return fail(f"Registration for '{ev['title']}' closed on {ev['reg_deadline']:%d %b %Y}.")
         cur.execute("SELECT COUNT(*) AS n FROM registrations WHERE event_id=%s AND status='confirmed'", (event_id,))
         status = "confirmed" if cur.fetchone()["n"] < ev["seat_limit"] else "waitlisted"
-        code = secrets.token_hex(4).upper()
-        cur.execute("INSERT INTO registrations (event_id, student_name, student_email, cancel_code, status) "
-                    "VALUES (%s,%s,%s,%s,%s) ON CONFLICT (event_id, student_email) DO NOTHING RETURNING id",
-                    (event_id, name[:150], email[:200], code, status))
+        code, ticket = secrets.token_hex(4).upper(), new_ticket_code()
+        cur.execute("INSERT INTO registrations (event_id, student_name, student_email, cancel_code, status, "
+                    "student_id, ticket_code) VALUES (%s,%s,%s,%s,%s,%s,%s) "
+                    "ON CONFLICT (event_id, student_email) DO NOTHING RETURNING id",
+                    (event_id, name[:150], email[:200], code, status, student_id, ticket))
         row = cur.fetchone()
         if not row:
             return fail(f"{email} is already registered for '{ev['title']}'.")
-        result = {"ok": True, "cancel_code": code, "status": status, "reg_id": row["id"]}
+        result = {"ok": True, "cancel_code": code, "ticket_code": ticket, "status": status, "reg_id": row["id"]}
         if status == "confirmed":
             result["message"] = f"{name} registered for '{ev['title']}'."
         else:
@@ -610,7 +819,12 @@ def do_cancel(email, code):
     """Returns (ok, message)."""
     if not email or not code:
         return False, "Email and cancellation code are required."
-    result = cancel_registration("r.student_email = %s AND r.cancel_code = %s", (email, code.upper()))
+    attended = db("SELECT 1 FROM registrations WHERE student_email = %s AND cancel_code = %s "
+                  "AND checked_in_at IS NOT NULL", (email, code.upper()), fetch="one")
+    if attended:
+        return False, "You've already been checked in at this event, so the registration can't be cancelled."
+    result = cancel_registration("r.student_email = %s AND r.cancel_code = %s AND r.checked_in_at IS NULL",
+                                 (email, code.upper()))
     if not result:
         return False, "No registration matches that email and code."
     return True, f"Your registration for '{result[0]}' has been cancelled."
@@ -618,51 +832,275 @@ def do_cancel(email, code):
 
 @app.route("/events/<int:event_id>/register", methods=["POST"])
 def register(event_id):
-    res = do_register(event_id, request.form.get("name", "").strip(),
-                      request.form.get("email", "").strip().lower())
+    st = current_student()
+    if st:   # one click for logged-in students: name/email come from the account
+        res = do_register(event_id, st["name"], st["email"], student_id=st["id"])
+    else:
+        res = do_register(event_id, request.form.get("name", "").strip(),
+                          request.form.get("email", "").strip().lower())
     if res["ok"]:
+        if st:
+            flash(f"{res['message']} Your e-ticket is ready on your dashboard.",
+                  "success" if res["status"] == "confirmed" else "info")
+            return redirect(url_for("ticket", code=res["ticket_code"]))
         remember_reg(res["reg_id"])
-        flash(f"{res['message']} Your cancellation code is {res['cancel_code']}. It's also saved under "
+        flash(f"{res['message']} Your cancellation code is {res['cancel_code']}. Your e-ticket is saved under "
               "'My registrations' in this browser.", "success" if res["status"] == "confirmed" else "info")
     else:
         flash(res["message"], "danger")
     return redirect(safe_next(request.form.get("next")))
 
 
+REG_WITH_EVENT = f"""
+SELECT r.*, e.title, e.event_date, e.start_time, e.end_time, e.venue, e.category, f.rating
+FROM (SELECT {REG_COLUMNS}, event_id, cancel_code FROM registrations) r
+JOIN events e ON e.id = r.event_id
+LEFT JOIN feedback f ON f.registration_id = r.id
+"""
+REG_ORDER = " ORDER BY e.event_date < CURRENT_DATE, e.event_date, e.start_time NULLS FIRST"
+
+
 @app.route("/my-registrations", methods=["GET", "POST"])
 def my_registrations():
+    """Guests: registrations remembered by this browser. Students: email + code links a guest
+    registration to their account."""
+    st = current_student()
     if request.method == "POST":
         email = request.form.get("email", "").strip().lower()
         code = request.form.get("code", "").strip().upper()
-        row = db("SELECT id FROM registrations WHERE student_email = %s AND cancel_code = %s",
+        row = db("SELECT id, student_id FROM registrations WHERE student_email = %s AND cancel_code = %s",
                  (email, code), fetch="one") if email and code else None
-        if row:
+        if not row:
+            flash("No registration matches that email and code.", "danger")
+        elif st:
+            if row["student_id"] not in (None, st["id"]):
+                flash("That registration already belongs to another account.", "danger")
+            else:
+                db("UPDATE registrations SET student_id = %s WHERE id = %s", (st["id"], row["id"]), fetch=None)
+                flash("Registration linked to your account.", "success")
+                return redirect(url_for("student_home"))
+        else:
             remember_reg(row["id"])
             flash("Registration added to this list.", "success")
             return redirect(url_for("my_registrations"))
-        flash("No registration matches that email and code.", "danger")
+    if st and request.method == "GET":
+        return redirect(url_for("student_home"))
     ids = my_reg_ids()
     regs = []
     if ids:
-        regs = db(f"SELECT r.*, e.title, e.event_date, e.start_time, e.end_time, e.venue, e.category FROM ("
-                  f" SELECT {REG_COLUMNS}, event_id, cancel_code FROM registrations) r "
-                  "JOIN events e ON e.id = r.event_id WHERE r.id = ANY(%s) "
-                  "ORDER BY e.event_date < CURRENT_DATE, e.event_date, e.start_time NULLS FIRST", (ids,))
+        regs = db(REG_WITH_EVENT + " WHERE r.id = ANY(%s)" + REG_ORDER, (ids,))
         found = {r["id"] for r in regs}
         if len(found) != len(ids):   # forget registrations that were cancelled or deleted elsewhere
             session["my_regs"] = [i for i in ids if i in found]
     return render_template("my_registrations.html", regs=regs, email=request.form.get("email", ""))
 
 
+def owns_registration(reg_id):
+    st = current_student()
+    if reg_id in my_reg_ids():
+        return True
+    return bool(st) and bool(db("SELECT 1 FROM registrations WHERE id = %s AND student_id = %s",
+                                (reg_id, st["id"]), fetch="one"))
+
+
 @app.route("/my-registrations/<int:reg_id>/cancel", methods=["POST"])
 def my_registration_cancel(reg_id):
-    if reg_id not in my_reg_ids():
+    if not owns_registration(reg_id):
         abort(404)
-    result = cancel_registration("r.id = %s", (reg_id,))
+    back = url_for("student_home") if current_student() else url_for("my_registrations")
+    if db("SELECT 1 FROM registrations WHERE id = %s AND checked_in_at IS NOT NULL", (reg_id,), fetch="one"):
+        flash("You've already been checked in at this event, so the registration can't be cancelled.", "warning")
+        return redirect(back)
+    result = cancel_registration("r.id = %s AND r.checked_in_at IS NULL", (reg_id,))
     session["my_regs"] = [i for i in my_reg_ids() if i != reg_id]
     flash(f"Your registration for '{result[0]}' has been cancelled." if result else "That registration no longer exists.",
           "success" if result else "warning")
-    return redirect(url_for("my_registrations"))
+    return redirect(back)
+
+
+# ---- Student area: dashboard, profile, badges, leaderboard ----
+STUDENT_STATS = """
+SELECT s.*, attended * 10 + registered * 2 + reviews * 3 AS points FROM (
+  SELECT st.id, st.name, st.email, st.roll_no, st.department, st.year_of_study, st.show_on_leaderboard,
+         st.created_at,
+         COUNT(r.id) FILTER (WHERE r.status = 'confirmed')                     AS registered,
+         COUNT(r.checked_in_at)                                                AS attended,
+         COUNT(DISTINCT e.category) FILTER (WHERE r.checked_in_at IS NOT NULL) AS categories,
+         COUNT(f.registration_id)                                              AS reviews,
+         COUNT(r.id) FILTER (WHERE r.status = 'confirmed'
+                               AND r.registered_at::date <= e.event_date - 7)  AS early
+  FROM students st
+  LEFT JOIN registrations r ON r.student_id = st.id
+  LEFT JOIN events e ON e.id = r.event_id
+  LEFT JOIN feedback f ON f.registration_id = r.id
+  GROUP BY st.id
+) s
+"""
+POINTS_RULES = [("Attend an event (checked in)", 10), ("Confirmed registration", 2), ("Leave feedback", 3)]
+BADGES = [  # key, name, icon, description, stat, target
+    ("first-step", "First Step", "bi-flag-fill", "Attend your first event", "attended", 1),
+    ("regular", "Regular", "bi-calendar-check-fill", "Attend 3 events", "attended", 3),
+    ("champion", "Event Champion", "bi-trophy-fill", "Attend 10 events", "attended", 10),
+    ("explorer", "Explorer", "bi-compass-fill", "Attend events in 3 different categories", "categories", 3),
+    ("voice", "Voice of the Crowd", "bi-chat-heart-fill", "Leave feedback on 3 events", "reviews", 3),
+    ("early-bird", "Early Bird", "bi-alarm-fill", "Register a week or more ahead, 3 times", "early", 3),
+]
+
+
+def badges_for(stats):
+    return [{"key": k, "name": n, "icon": i, "desc": d, "target": t, "progress": min(stats[s], t),
+             "earned": stats[s] >= t} for k, n, i, d, s, t in BADGES]
+
+
+def leaderboard_rows(limit=20):
+    return db(f"SELECT * FROM ({STUDENT_STATS}) x WHERE show_on_leaderboard AND points > 0 "
+              "ORDER BY points DESC, attended DESC, name LIMIT %s", (limit,))
+
+
+@app.route("/me")
+@student_required
+def student_home():
+    st = current_student()
+    stats = db(f"SELECT * FROM ({STUDENT_STATS}) x WHERE id = %s", (st["id"],), fetch="one")
+    regs = db(REG_WITH_EVENT + " WHERE r.student_id = %s" + REG_ORDER, (st["id"],))
+    upcoming = [r for r in regs if r["event_date"] >= date.today()]
+    past = [r for r in regs if r["event_date"] < date.today()]
+    rank = None
+    if stats["show_on_leaderboard"] and stats["points"] > 0:
+        rank = db(f"SELECT COUNT(*) + 1 AS n FROM ({STUDENT_STATS}) x WHERE show_on_leaderboard "
+                  "AND points > %s", (stats["points"],), fetch="one")["n"]
+    # Suggestions: upcoming open events they haven't joined, favourite categories first.
+    suggestions = db(EVENT_SELECT + """
+        WHERE e.event_date >= CURRENT_DATE
+          AND NOT EXISTS (SELECT 1 FROM registrations x WHERE x.event_id = e.id
+                          AND (x.student_id = %(sid)s OR x.student_email = %(email)s))
+        GROUP BY e.id
+        ORDER BY (SELECT COUNT(*) FROM registrations y JOIN events ye ON ye.id = y.event_id
+                  WHERE y.student_id = %(sid)s AND ye.category = e.category) DESC, e.event_date
+        LIMIT 3""", {"sid": st["id"], "email": st["email"]})
+    return render_template("student_home.html", stats=stats, badges=badges_for(stats), upcoming=upcoming,
+                           past=past, rank=rank, suggestions=suggestions, announcements=active_announcements(),
+                           points_rules=POINTS_RULES)
+
+
+@app.route("/me/profile", methods=["GET", "POST"])
+@student_required
+def student_profile():
+    st = current_student()
+    if request.method == "POST":
+        if request.form.get("action") == "password":
+            row = db("SELECT password_hash FROM students WHERE id = %s", (st["id"],), fetch="one")
+            error = None
+            if not check_password_hash(row["password_hash"], request.form.get("current", "")):
+                error = "Your current password is wrong."
+            error = error or check_new_password(request.form.get("password", ""), request.form.get("confirm", ""))
+            if error:
+                flash(error, "danger")
+            else:
+                db("UPDATE students SET password_hash = %s WHERE id = %s",
+                   (generate_password_hash(request.form["password"]), st["id"]), fetch=None)
+                flash("Password changed.", "success")
+                return redirect(url_for("student_profile"))
+        else:
+            values, error = parse_profile(request.form)
+            if error:
+                flash(error, "danger")
+            else:
+                values["id"] = st["id"]
+                db("UPDATE students SET name = %(name)s, roll_no = %(roll_no)s, department = %(department)s, "
+                   "year_of_study = %(year_of_study)s, show_on_leaderboard = %(show_on_leaderboard)s "
+                   "WHERE id = %(id)s", values, fetch=None)
+                flash("Profile saved.", "success")
+                return redirect(url_for("student_profile"))
+    return render_template("profile.html", f=request.form if request.method == "POST" else st)
+
+
+@app.route("/leaderboard")
+def leaderboard():
+    return render_template("leaderboard.html", rows=leaderboard_rows(), points_rules=POINTS_RULES,
+                           badge_list=BADGES)
+
+
+# ---- E-tickets, QR codes, feedback, certificates ----
+TICKET_SELECT = """
+SELECT r.id, r.event_id, r.student_name, r.student_email, r.status, r.checked_in_at, r.registered_at,
+       r.ticket_code, r.student_id, e.title, e.event_date, e.start_time, e.end_time, e.venue, e.category,
+       e.organizer, e.speaker, f.rating, f.comment
+FROM registrations r JOIN events e ON e.id = r.event_id
+LEFT JOIN feedback f ON f.registration_id = r.id
+WHERE r.ticket_code = %s
+"""
+
+
+def get_ticket(code):
+    t = db(TICKET_SELECT, ((code or "").strip().upper(),), fetch="one")
+    if not t:
+        abort(404)
+    return t
+
+
+def mask_email(email):
+    user, _, domain = email.partition("@")
+    return (user[:2] + "•" * max(1, len(user) - 2)) + "@" + domain
+
+
+def qr_svg_response(data):
+    img = qrcode.make(data, image_factory=qrcode.image.svg.SvgPathImage, box_size=10, border=2)
+    buf = io.BytesIO()
+    img.save(buf)
+    return Response(buf.getvalue(), mimetype="image/svg+xml", headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.route("/tickets/<code>")
+def ticket(code):
+    t = get_ticket(code)
+    return render_template("ticket.html", t=t, masked=mask_email(t["student_email"]),
+                           can_feedback=t["status"] == "confirmed" and t["event_date"] <= date.today(),
+                           can_certificate=t["checked_in_at"] is not None)
+
+
+@app.route("/tickets/<code>/qr.svg")
+def ticket_qr(code):
+    t = get_ticket(code)
+    target = (url_for("verify_certificate", code=t["ticket_code"], _external=True) if request.args.get("for") == "verify"
+              else url_for("admin_checkin", code=t["ticket_code"], _external=True))
+    return qr_svg_response(target)
+
+
+@app.route("/tickets/<code>/feedback", methods=["POST"])
+def ticket_feedback(code):
+    t = get_ticket(code)
+    if t["status"] != "confirmed" or t["event_date"] > date.today():
+        flash("Feedback opens on the day of the event.", "warning")
+        return redirect(url_for("ticket", code=t["ticket_code"]))
+    try:
+        rating = int(request.form.get("rating", ""))
+    except ValueError:
+        rating = 0
+    if not 1 <= rating <= 5:
+        flash("Please choose a rating from 1 to 5 stars.", "danger")
+        return redirect(url_for("ticket", code=t["ticket_code"]) + "#feedback")
+    db("INSERT INTO feedback (registration_id, event_id, rating, comment) VALUES (%s, %s, %s, %s) "
+       "ON CONFLICT (registration_id) DO UPDATE SET rating = EXCLUDED.rating, comment = EXCLUDED.comment, "
+       "created_at = NOW()", (t["id"], t["event_id"], rating, request.form.get("comment", "").strip()[:1000]),
+       fetch=None)
+    flash("Thanks for your feedback!" + ("" if t["rating"] else " (+3 points)" if t["student_id"] else ""), "success")
+    return redirect(url_for("ticket", code=t["ticket_code"]))
+
+
+@app.route("/tickets/<code>/certificate")
+def certificate(code):
+    t = get_ticket(code)
+    if not t["checked_in_at"]:
+        flash("Certificates are available once you've been checked in at the event.", "warning")
+        return redirect(url_for("ticket", code=t["ticket_code"]))
+    return render_template("certificate.html", t=t)
+
+
+@app.route("/verify/<code>")
+def verify_certificate(code):
+    t = db(TICKET_SELECT, ((code or "").strip().upper(),), fetch="one")
+    return render_template("verify.html", t=t if t and t["checked_in_at"] else None, code=code.upper())
 
 
 @app.route("/cancel", methods=["GET", "POST"])
@@ -841,7 +1279,13 @@ def dashboard():
                (SELECT COUNT(*) FROM registrations r JOIN events e ON e.id = r.event_id
                  WHERE r.status = 'confirmed' AND e.event_date <= CURRENT_DATE) AS held_seats,
                (SELECT COUNT(*) FROM registrations r JOIN events e ON e.id = r.event_id
-                 WHERE r.checked_in_at IS NOT NULL AND e.event_date <= CURRENT_DATE) AS held_attended
+                 WHERE r.checked_in_at IS NOT NULL AND e.event_date <= CURRENT_DATE) AS held_attended,
+               (SELECT COUNT(*) FROM students) AS students,
+               (SELECT COUNT(*) FROM students WHERE created_at >= NOW() - INTERVAL '7 days') AS new_students,
+               (SELECT ROUND(AVG(rating), 1) FROM feedback) AS avg_rating,
+               (SELECT COUNT(*) FROM feedback) AS reviews,
+               (SELECT COUNT(*) FROM registrations r JOIN events e ON e.id = r.event_id
+                 WHERE r.checked_in_at IS NOT NULL AND e.event_date = CURRENT_DATE) AS checked_in_today
     """, fetch="one")
     totals["attendance_pct"] = (round(100 * totals["held_attended"] / totals["held_seats"])
                                 if totals["held_seats"] else None)
@@ -862,12 +1306,112 @@ def dashboard():
     recent = db("""
         SELECT r.student_name, r.student_email, r.registered_at, r.status, e.id AS event_id, e.title
         FROM registrations r JOIN events e ON e.id = r.event_id
-        ORDER BY r.registered_at DESC, r.id DESC LIMIT 10
+        ORDER BY r.registered_at DESC, r.id DESC LIMIT 8
+    """)
+    # Last 6 held events: seats taken vs. actually attended.
+    turnout = db(EVENT_SELECT + " WHERE e.event_date <= CURRENT_DATE GROUP BY e.id "
+                 "ORDER BY e.event_date DESC, e.id DESC LIMIT 6")[::-1]
+    top_rated = db("""
+        SELECT e.id, e.title, e.event_date, ROUND(AVG(f.rating), 1) AS avg, COUNT(*) AS n
+        FROM feedback f JOIN events e ON e.id = f.event_id
+        GROUP BY e.id ORDER BY avg DESC, n DESC LIMIT 5
+    """)
+    feedback = db("""
+        SELECT f.rating, f.comment, f.created_at, e.id AS event_id, e.title
+        FROM feedback f JOIN events e ON e.id = f.event_id WHERE f.comment <> ''
+        ORDER BY f.created_at DESC LIMIT 4
     """)
     return render_template("dashboard.html", t=totals, daily=daily, days=days, by_category=by_category,
                            daily_max=max([d["n"] for d in daily] + [1]),
                            cat_max=max([c["n"] for c in by_category] + [1]),
-                           upcoming=upcoming, recent=recent)
+                           upcoming=upcoming, recent=recent, turnout=turnout,
+                           turnout_max=max([e["registered"] for e in turnout] + [1]),
+                           top_rated=top_rated, feedback=feedback, leaders=leaderboard_rows(5))
+
+
+@app.route("/admin/announcements", methods=["GET", "POST"])
+@admin_required
+def admin_announcements():
+    if request.method == "POST":
+        title = request.form.get("title", "").strip()
+        level = request.form.get("level", "info")
+        expires = request.form.get("expires_on", "").strip()
+        error = None if title else "The announcement needs a title."
+        try:
+            expires = date.fromisoformat(expires) if expires else None
+        except ValueError:
+            error = "Please enter a valid expiry date."
+        if error:
+            flash(error, "danger")
+        else:
+            db("INSERT INTO announcements (title, body, level, pinned, expires_on) VALUES (%s, %s, %s, %s, %s)",
+               (title[:200], request.form.get("body", "").strip(),
+                level if level in ("info", "success", "warning", "danger") else "info",
+                request.form.get("pinned") == "1", expires), fetch=None)
+            flash("Announcement published.", "success")
+            return redirect(url_for("admin_announcements"))
+    items = db("SELECT *, (expires_on IS NOT NULL AND expires_on < CURRENT_DATE) AS expired FROM announcements "
+               "ORDER BY pinned DESC, created_at DESC")
+    return render_template("admin_announcements.html", items=items, f=request.form)
+
+
+@app.route("/admin/announcements/<int:ann_id>/delete", methods=["POST"])
+@admin_required
+def delete_announcement(ann_id):
+    n = db("DELETE FROM announcements WHERE id = %s", (ann_id,), fetch=None)
+    flash("Announcement deleted." if n else "Announcement not found.", "success" if n else "warning")
+    return redirect(url_for("admin_announcements"))
+
+
+@app.route("/admin/scan")
+@admin_required
+def admin_scan():
+    today_events = db(EVENT_SELECT + " WHERE e.event_date = CURRENT_DATE GROUP BY e.id ORDER BY e.start_time NULLS FIRST")
+    return render_template("admin_scan.html", today_events=today_events)
+
+
+@app.route("/admin/checkin")
+@admin_required
+def admin_checkin_lookup():
+    raw = request.args.get("code", "").strip()
+    code = raw.rstrip("/").rsplit("/", 1)[-1].upper()   # accepts a bare code or a scanned check-in URL
+    if not re.fullmatch(r"[0-9A-F]{6,16}", code):
+        flash("That doesn't look like a ticket code.", "danger")
+        return redirect(url_for("admin_scan"))
+    return redirect(url_for("admin_checkin", code=code))
+
+
+@app.route("/admin/checkin/<code>", methods=["GET", "POST"])
+@admin_required
+def admin_checkin(code):
+    t = db(TICKET_SELECT, (code.upper(),), fetch="one")
+    if not t:
+        flash(f"No ticket with code {code.upper()}.", "danger")
+        return redirect(url_for("admin_scan"))
+    if request.method == "POST":
+        if t["status"] != "confirmed":
+            flash(f"{t['student_name']} is on the waitlist and has no seat.", "danger")
+        elif t["checked_in_at"]:
+            flash(f"{t['student_name']} was already checked in at {t['checked_in_at']:%H:%M}.", "warning")
+        else:
+            db("UPDATE registrations SET checked_in_at = NOW() WHERE id = %s AND checked_in_at IS NULL",
+               (t["id"],), fetch=None)
+            flash(f"✓ {t['student_name']} checked in to '{t['title']}'.", "success")
+        return redirect(url_for("admin_scan"))
+    return render_template("admin_checkin.html", t=t)
+
+
+@app.route("/admin/students")
+@admin_required
+def admin_students():
+    q = request.args.get("q", "").strip()
+    sql, params = f"SELECT * FROM ({STUDENT_STATS}) x", []
+    if q:
+        like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        sql += " WHERE name ILIKE %s OR email ILIKE %s OR roll_no ILIKE %s OR department ILIKE %s"
+        params = [like] * 4
+    rows = db(sql + " ORDER BY created_at DESC LIMIT 500", params)
+    return render_template("admin_students.html", rows=rows, q=q)
 
 
 @app.errorhandler(400)

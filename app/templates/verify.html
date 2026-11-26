@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Verify certificate{% endblock %}
+{% block content %}
+<div class="card border-0 shadow-sm mx-auto text-center" style="max-width: 32rem">
+  <div class="card-body p-5">
+    {% if t %}
+    <span class="icon-tile tile-green mb-3" style="width:4rem;height:4rem;font-size:2rem"><i class="bi bi-patch-check-fill"></i></span>
+    <h1 class="h4">Valid certificate</h1>
+    <p class="text-body-secondary mb-4">Issued by {{ dept }}</p>
+    <dl class="row text-start small mb-0">
+      <dt class="col-5 text-body-secondary fw-normal">Participant</dt><dd class="col-7 fw-semibold">{{ t.student_name }}</dd>
+      <dt class="col-5 text-body-secondary fw-normal">Event</dt><dd class="col-7">{{ t.title }}</dd>
+      <dt class="col-5 text-body-secondary fw-normal">Date</dt><dd class="col-7">{{ t.event_date.strftime('%d %B %Y') }}</dd>
+      <dt class="col-5 text-body-secondary fw-normal">Attendance recorded</dt><dd class="col-7">{{ t.checked_in_at.strftime('%d %b %Y, %H:%M') }}</dd>
+      <dt class="col-5 text-body-secondary fw-normal">Certificate ID</dt><dd class="col-7 font-monospace">{{ t.ticket_code }}</dd>
+    </dl>
+    {% else %}
+    <span class="icon-tile tile-rose mb-3" style="width:4rem;height:4rem;font-size:2rem"><i class="bi bi-x-octagon-fill"></i></span>
+    <h1 class="h4">Not a valid certificate</h1>
+    <p class="text-body-secondary mb-0">No attended registration matches the ID <code>{{ code }}</code>.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

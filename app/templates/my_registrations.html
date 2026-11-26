@@ -1,8 +1,19 @@
 {% extends "base.html" %}
-{% block title %}My registrations{% endblock %}
+{% block title %}My tickets{% endblock %}
 {% block content %}
+<div class="card border-0 shadow-sm mb-4 overflow-hidden">
+  <div class="card-body p-4 d-flex flex-wrap gap-3 align-items-center" style="background: var(--bs-primary-bg-subtle)">
+    <span class="icon-tile tile-indigo"><i class="bi bi-person-plus-fill"></i></span>
+    <div class="flex-grow-1">
+      <div class="fw-semibold">Get more with a free student account</div>
+      <div class="small text-body-secondary">One-click registration, all your tickets on any device, badges, points and certificates.</div>
+    </div>
+    <a class="btn btn-gradient" href="{{ url_for('signup') }}">Sign up</a>
+    <a class="btn btn-outline-primary" href="{{ url_for('login') }}">Log in</a>
+  </div>
+</div>
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-  <h1 class="h3 mb-0">My registrations</h1>
+  <h1 class="h3 mb-0">My tickets <span class="fs-6 fw-normal text-body-secondary">(saved in this browser)</span></h1>
   {% if regs %}<a class="btn btn-outline-secondary btn-sm" href="{{ url_for('calendar_ics') }}"><i class="bi bi-calendar-plus me-1"></i>All upcoming events (.ics)</a>{% endif %}
 </div>
 
@@ -29,16 +40,19 @@
             </div>
             <div class="small text-body-secondary mt-1">{{ r.student_name }} · {{ r.student_email }} · code <code>{{ r.cancel_code }}</code></div>
           </div>
-          {% if not past %}
           <div class="d-flex align-items-start gap-2">
+            <a class="btn btn-sm btn-outline-primary" href="{{ url_for('ticket', code=r.ticket_code) }}"><i class="bi bi-qr-code me-1"></i>E-ticket</a>
+            {% if not past %}
             <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('event_ics', event_id=r.event_id) }}" title="Add to calendar" aria-label="Add {{ r.title }} to calendar"><i class="bi bi-calendar-plus"></i></a>
             <form method="post" action="{{ url_for('my_registration_cancel', reg_id=r.id) }}" class="m-0"
-                  onsubmit="return confirm('Cancel your registration for this event?');">
+                  data-confirm="Cancel your registration for {{ r.title }}?">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <button class="btn btn-sm btn-outline-danger" type="submit">{{ 'Leave waitlist' if r.status == 'waitlisted' else 'Cancel' }}</button>
             </form>
+            {% elif r.checked_in_at %}
+            <a class="btn btn-sm btn-outline-success" href="{{ url_for('certificate', code=r.ticket_code) }}"><i class="bi bi-award me-1"></i>Certificate</a>
+            {% endif %}
           </div>
-          {% endif %}
         </div>
       </div>
       {% endfor %}
