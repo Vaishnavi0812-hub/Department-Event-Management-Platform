@@ -29,6 +29,9 @@ services:
       MAX_REGISTRATIONS: "50"
       REGISTRATION_OPEN: "true"
       WELCOME_BANNER: "Local docker-compose test environment"
+      ADMIN_USERNAME: admin
+      ADMIN_PASSWORD: admin123
+      FLASK_SECRET_KEY: local-dev-secret-change-me
     depends_on:
       db:
         condition: service_healthy

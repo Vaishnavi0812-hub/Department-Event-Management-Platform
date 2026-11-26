@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit event' if editing else 'Add event' }}{% endblock %}
+{% block content %}
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{{ url_for('index') }}">Events</a></li>
+    {% if editing %}<li class="breadcrumb-item"><a href="{{ url_for('event_detail', event_id=e.id) }}">{{ e.title }}</a></li>{% endif %}
+    <li class="breadcrumb-item active" aria-current="page">{{ 'Edit' if editing else 'Add event' }}</li>
+  </ol>
+</nav>
+
+<div class="card border-0 shadow-sm mx-auto" style="max-width: 46rem">
+  <div class="card-body p-4">
+    <h1 class="h4 mb-4">{{ 'Edit event' if editing else 'Add a new event' }}</h1>
+    <form method="post" class="row g-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="col-12">
+        <label class="form-label" for="title">Title</label>
+        <input class="form-control" id="title" name="title" required maxlength="200" value="{{ e.title or '' }}">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label" for="category">Category</label>
+        <select class="form-select" id="category" name="category">
+          {% for c in categories %}<option {{ 'selected' if c == e.category }}>{{ c }}</option>{% endfor %}
+          {% if e.category_extra and e.category_extra not in categories %}
+          <option {{ 'selected' if e.category == e.category_extra }}>{{ e.category_extra }}</option>
+          {% endif %}
+        </select>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label" for="event_date">Date</label>
+        <input class="form-control" id="event_date" name="event_date" type="date" required value="{{ e.event_date or '' }}">
+      </div>
+      <div class="col-md-8">
+        <label class="form-label" for="venue">Venue</label>
+        <input class="form-control" id="venue" name="venue" maxlength="200" value="{{ e.venue or '' }}" placeholder="e.g. Seminar Hall A">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label" for="seat_limit">Seat limit</label>
+        <input class="form-control" id="seat_limit" name="seat_limit" type="number" min="1" max="{{ max_reg }}" required value="{{ e.seat_limit or max_reg }}">
+        <div class="form-text">Max {{ max_reg }}</div>
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="description">Description</label>
+        <textarea class="form-control" id="description" name="description" rows="4">{{ e.description or '' }}</textarea>
+      </div>
+      <div class="col-12 d-flex gap-2 justify-content-end">
+        <a class="btn btn-outline-secondary" href="{{ url_for('event_detail', event_id=e.id) if editing else url_for('index') }}">Cancel</a>
+        <button class="btn btn-primary" type="submit"><i class="bi bi-check-lg me-1"></i>{{ 'Save changes' if editing else 'Create event' }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

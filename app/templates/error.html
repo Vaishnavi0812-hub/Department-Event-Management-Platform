@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Error {{ code }}{% endblock %}
+{% block content %}
+<div class="text-center py-5">
+  <div class="display-4 fw-bold text-body-secondary">{{ code }}</div>
+  <p class="lead">{{ 'Page not found.' if code == 404 else message }}</p>
+  <a class="btn btn-primary" href="{{ url_for('index') }}">Back to events</a>
+</div>
+{% endblock %}

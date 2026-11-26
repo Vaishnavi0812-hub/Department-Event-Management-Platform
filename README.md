@@ -13,18 +13,32 @@ event-platform/
 ```
 
 ## Features
+- **Bootstrap 5 UI**: responsive event cards, seat progress bars, dark mode toggle (remembered per browser)
+- **Search & filter**: free-text search (title/description/venue), category filter, upcoming / past / all
+- **Admin login**: only the admin can add, edit or delete events and see who registered
+- **Edit / delete events**: the seat limit can't be lowered below the current number of registrations
+- **Attendee list + CSV export** per event (admin only), with a button to remove a registration
+- **Cancel registration**: students get an 8-character cancellation code when they register and can
+  cancel at `/cancel` with their email + code, which frees the seat
+
 | Route | Purpose |
 |---|---|
-| `GET /` | List events with seats used/remaining and a register form |
-| `GET/POST /events/add` | Create an event (category from `EVENT_CATEGORIES`, seat limit ≤ `MAX_REGISTRATIONS`) |
-| `POST /events/<id>/register` | Register a student (blocked when full, duplicate email, or `REGISTRATION_OPEN=false`) |
-| `GET /api/events` | JSON list of events |
-| `POST /api/events/<id>/register` | JSON registration `{"name": "...", "email": "..."}` |
+| `GET /` | Events list. Query params: `q`, `category`, `when=upcoming\|past\|all` (default upcoming) |
+| `GET /events/<id>` | Event details + register form (admin also sees registrations) |
+| `GET/POST /events/add`, `/events/<id>/edit` | Create / edit an event (admin) |
+| `POST /events/<id>/delete` | Delete an event and its registrations (admin) |
+| `POST /events/<id>/register` | Register a student (blocked when full, past, duplicate email, or `REGISTRATION_OPEN=false`) |
+| `GET /events/<id>/registrations.csv` | Download registrations (admin) |
+| `GET/POST /cancel` | Cancel a registration with email + cancellation code |
+| `GET/POST /login`, `POST /logout` | Admin session |
+| `GET /api/events` | JSON list (same `q` / `category` / `when` params, default `all`) |
+| `GET /api/events/<id>` | JSON for one event |
+| `POST /api/events/<id>/register` | `{"name": "...", "email": "..."}` → returns `cancel_code` |
+| `POST /api/registrations/cancel` | `{"email": "...", "code": "..."}` |
 | `GET /api/config` | Shows the ConfigMap values the app is running with |
 | `GET /health` | Readiness check (verifies DB connectivity) |
 
-The seat limit is enforced inside a transaction with `SELECT ... FOR UPDATE`, so two replicas
-can't oversell the last seat.
+HTML forms are protected with a per-session CSRF token. Templates live in `app/templates/`.
 
 ## Configuration
 | Variable | Source | Example |
@@ -36,6 +50,8 @@ can't oversell the last seat.
 | `WELCOME_BANNER` | ConfigMap | Welcome! Register early... |
 | `POSTGRES_DB/USER/PASSWORD` | Secret `db-credentials` | eventsdb / eventuser / eventpass |
 | `DB_HOST`, `DB_PORT` | Deployment env | postgres / 5432 |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | Secret `app-secrets` | admin / admin123 (demo; change it) |
+| `FLASK_SECRET_KEY` | Secret `app-secrets` | must be the same on every replica |
 
 ---
 

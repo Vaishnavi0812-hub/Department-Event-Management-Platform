@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% from "_macros.html" import date_badge, seat_bar, register_form with context %}
+{% block title %}{{ e.title }}{% endblock %}
+{% block content %}
+{% set left = e.seat_limit - e.registered %}
+{% set past = e.event_date < today %}
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{{ url_for('index') }}">Events</a></li>
+    <li class="breadcrumb-item active" aria-current="page">{{ e.title }}</li>
+  </ol>
+</nav>
+
+<div class="card border-0 shadow-sm mb-4">
+  <div class="card-body p-4">
+    <div class="d-flex flex-wrap gap-3 align-items-start">
+      {{ date_badge(e.event_date) }}
+      <div class="flex-grow-1">
+        <div class="d-flex flex-wrap gap-1 mb-1">
+          <span class="badge text-bg-primary bg-opacity-75">{{ e.category }}</span>
+          {% if past %}<span class="badge text-bg-secondary">Past event</span>{% endif %}
+        </div>
+        <h1 class="h3 mb-1">{{ e.title }}</h1>
+        <div class="text-body-secondary">
+          <i class="bi bi-calendar3 me-1"></i>{{ e.event_date.strftime('%A, %d %B %Y') }}
+          <span class="mx-2">·</span><i class="bi bi-geo-alt me-1"></i>{{ e.venue or 'Venue TBA' }}
+        </div>
+      </div>
+      {% if is_admin %}
+      <div class="d-flex gap-2">
+        <a class="btn btn-outline-primary" href="{{ url_for('edit_event', event_id=e.id) }}"><i class="bi bi-pencil me-1"></i>Edit</a>
+        <button class="btn btn-outline-danger" type="button" data-bs-toggle="modal" data-bs-target="#deleteModal"><i class="bi bi-trash me-1"></i>Delete</button>
+      </div>
+      {% endif %}
+    </div>
+    {% if e.description %}<p class="mt-3 mb-0" style="white-space: pre-line">{{ e.description }}</p>{% endif %}
+    <div class="mt-4" style="max-width: 32rem">{{ seat_bar(e) }}</div>
+  </div>
+</div>
+
+<div class="card border-0 shadow-sm mb-4">
+  <div class="card-body p-4">
+    <h2 class="h5 mb-3"><i class="bi bi-person-plus me-2"></i>Register</h2>
+    {% if past %}<p class="mb-0 text-body-secondary">This event has already taken place.</p>
+    {% elif not reg_open %}<p class="mb-0 text-body-secondary">Registration is currently closed.</p>
+    {% elif left <= 0 %}<p class="mb-0 text-danger">This event is full.</p>
+    {% else %}
+      {{ register_form(e, url_for('event_detail', event_id=e.id)) }}
+      <p class="small text-body-secondary mt-2 mb-0">You'll get a cancellation code after registering.
+        Need to cancel? <a href="{{ url_for('cancel') }}">Cancel a registration</a>.</p>
+    {% endif %}
+  </div>
+</div>
+
+{% if is_admin %}
+<div class="card border-0 shadow-sm">
+  <div class="card-header bg-transparent d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
+    <h2 class="h5 mb-0"><i class="bi bi-list-check me-2"></i>Registrations <span class="badge text-bg-secondary">{{ regs|length }}</span></h2>
+    {% if regs %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('export_registrations', event_id=e.id) }}"><i class="bi bi-download me-1"></i>Export CSV</a>{% endif %}
+  </div>
+  {% if regs %}
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>#</th><th>Name</th><th>Email</th><th>Registered</th><th class="text-end">Action</th></tr></thead>
+      <tbody>
+        {% for r in regs %}
+        <tr>
+          <td class="text-body-secondary">{{ loop.index }}</td>
+          <td>{{ r.student_name }}</td>
+          <td>{{ r.student_email }}</td>
+          <td class="small text-body-secondary">{{ r.registered_at.strftime('%d %b %Y, %H:%M') }}</td>
+          <td class="text-end">
+            <form method="post" action="{{ url_for('remove_registration', event_id=e.id, reg_id=r.id) }}" class="m-0 js-remove" data-name="{{ r.student_name }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-sm btn-outline-danger" type="submit" title="Remove"><i class="bi bi-x-lg"></i></button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="card-body text-body-secondary">No one has registered yet.</div>
+  {% endif %}
+</div>
+
+<div class="modal fade" id="deleteModal" tabindex="-1" aria-labelledby="deleteTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header"><h2 class="modal-title h5" id="deleteTitle">Delete this event?</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+      <div class="modal-body">"{{ e.title }}" and its {{ e.registered }} registration{{ 's' if e.registered != 1 }} will be permanently deleted.</div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Keep it</button>
+        <form method="post" action="{{ url_for('delete_event', event_id=e.id) }}" class="m-0">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn btn-danger" type="submit">Delete event</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="removeModal" tabindex="-1" aria-labelledby="removeTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header"><h2 class="modal-title h5" id="removeTitle">Remove registration?</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+      <div class="modal-body">Remove <strong id="removeName"></strong> from this event? Their seat will be freed.</div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-danger" id="removeConfirm">Remove</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if is_admin %}
+<script>
+  (function () {
+    var pending = null, el = document.getElementById("removeModal");
+    var modal = new bootstrap.Modal(el);
+    document.querySelectorAll("form.js-remove").forEach(function (form) {
+      form.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        pending = form;
+        document.getElementById("removeName").textContent = form.dataset.name;
+        modal.show();
+      });
+    });
+    document.getElementById("removeConfirm").addEventListener("click", function () {
+      if (pending) pending.submit();   // form.submit() skips the submit listener
+    });
+  })();
+</script>
+{% endif %}
+{% endblock %}

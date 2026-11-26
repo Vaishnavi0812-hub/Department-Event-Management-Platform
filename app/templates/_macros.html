@@ -1,0 +1,31 @@
+{% macro date_badge(d) -%}
+<div class="date-badge py-2 flex-shrink-0">
+  <div class="mon">{{ d.strftime('%b') }}</div>
+  <div class="day">{{ d.day }}</div>
+  <div class="mon">{{ d.year }}</div>
+</div>
+{%- endmacro %}
+
+{% macro seat_bar(e) -%}
+{% set left = e.seat_limit - e.registered %}
+{% set pct = (100 * e.registered / e.seat_limit) | round(0, 'floor') | int %}
+{% set color = 'danger' if left <= 0 else ('warning' if pct >= 75 else 'success') %}
+<div class="d-flex justify-content-between small mb-1">
+  <span><i class="bi bi-people me-1"></i>{{ e.registered }} / {{ e.seat_limit }} registered</span>
+  {% if left <= 0 %}<span class="fw-semibold text-danger">Full</span>
+  {% else %}<span class="text-body-secondary">{{ left }} seat{{ 's' if left != 1 }} left</span>{% endif %}
+</div>
+<div class="progress" role="progressbar" aria-valuenow="{{ pct }}" aria-valuemin="0" aria-valuemax="100" aria-label="Seats taken">
+  <div class="progress-bar bg-{{ color }}" style="width: {{ pct }}%"></div>
+</div>
+{%- endmacro %}
+
+{% macro register_form(e, next_url) -%}
+<form method="post" action="{{ url_for('register', event_id=e.id) }}" class="row g-2">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="next" value="{{ next_url }}">
+  <div class="col-sm-5"><input class="form-control" name="name" placeholder="Your name" required maxlength="150"></div>
+  <div class="col-sm-5"><input class="form-control" name="email" type="email" placeholder="Email" required maxlength="200"></div>
+  <div class="col-sm-2 d-grid"><button class="btn btn-primary" type="submit">Register</button></div>
+</form>
+{%- endmacro %}

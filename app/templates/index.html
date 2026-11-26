@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% from "_macros.html" import date_badge, seat_bar, register_form with context %}
+{% block title %}Events{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <h1 class="h3 mb-0">{{ {'upcoming': 'Upcoming events', 'past': 'Past events', 'all': 'All events'}[when] }}</h1>
+  {% if is_admin %}
+  <a class="btn btn-primary" href="{{ url_for('add_event') }}"><i class="bi bi-plus-lg me-1"></i>Add event</a>
+  {% endif %}
+</div>
+
+<form method="get" class="card card-body shadow-sm border-0 mb-4">
+  <div class="row g-2 align-items-end">
+    <div class="col-md-5">
+      <label class="form-label small text-body-secondary mb-1" for="q">Search</label>
+      <div class="input-group">
+        <span class="input-group-text"><i class="bi bi-search"></i></span>
+        <input class="form-control" id="q" name="q" value="{{ q }}" placeholder="Title, description or venue">
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <label class="form-label small text-body-secondary mb-1" for="category">Category</label>
+      <select class="form-select" id="category" name="category">
+        <option value="">All categories</option>
+        {% for c in categories %}<option {{ 'selected' if c == category }}>{{ c }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-6 col-md-2">
+      <label class="form-label small text-body-secondary mb-1" for="when">When</label>
+      <select class="form-select" id="when" name="when">
+        <option value="upcoming" {{ 'selected' if when == 'upcoming' }}>Upcoming</option>
+        <option value="past" {{ 'selected' if when == 'past' }}>Past</option>
+        <option value="all" {{ 'selected' if when == 'all' }}>All</option>
+      </select>
+    </div>
+    <div class="col-md-2 d-flex gap-2">
+      <button class="btn btn-primary flex-fill" type="submit">Filter</button>
+      {% if filtered %}<a class="btn btn-outline-secondary" href="{{ url_for('index') }}" title="Clear filters"><i class="bi bi-x-lg"></i></a>{% endif %}
+    </div>
+  </div>
+</form>
+
+{% if not events %}
+<div class="text-center py-5 text-body-secondary">
+  <i class="bi bi-calendar-x display-4 d-block mb-3"></i>
+  {% if filtered %}No events match your filters. <a href="{{ url_for('index') }}">Clear filters</a>
+  {% elif is_admin %}No upcoming events yet. <a href="{{ url_for('add_event') }}">Add the first one</a>.
+  {% else %}No upcoming events yet. Check back soon!{% endif %}
+</div>
+{% endif %}
+
+<div class="row row-cols-1 row-cols-lg-2 g-3">
+  {% for e in events %}
+  {% set left = e.seat_limit - e.registered %}
+  {% set past = e.event_date < today %}
+  <div class="col">
+    <div class="card h-100 border-0 shadow-sm event-card">
+      <div class="card-body d-flex gap-3">
+        {{ date_badge(e.event_date) }}
+        <div class="flex-grow-1 min-w-0">
+          <div class="d-flex flex-wrap gap-1 mb-1">
+            <span class="badge text-bg-primary bg-opacity-75">{{ e.category }}</span>
+            {% if past %}<span class="badge text-bg-secondary">Past</span>{% endif %}
+          </div>
+          <h2 class="h5 card-title mb-1">
+            <a class="stretched-link text-reset text-decoration-none" href="{{ url_for('event_detail', event_id=e.id) }}">{{ e.title }}</a>
+          </h2>
+          <div class="small text-body-secondary mb-2"><i class="bi bi-geo-alt me-1"></i>{{ e.venue or 'Venue TBA' }}</div>
+          {% if e.description %}<p class="card-text small mb-2 text-truncate">{{ e.description }}</p>{% endif %}
+          {{ seat_bar(e) }}
+        </div>
+      </div>
+      {% if reg_open and left > 0 and not past %}
+      <div class="card-footer bg-transparent border-0 pt-0 position-relative" style="z-index: 2">
+        <button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="collapse" data-bs-target="#reg{{ e.id }}">
+          <i class="bi bi-person-plus me-1"></i>Quick register
+        </button>
+        <div class="collapse mt-2" id="reg{{ e.id }}">{{ register_form(e, request.full_path) }}</div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

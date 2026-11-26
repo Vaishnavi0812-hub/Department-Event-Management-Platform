@@ -23,6 +23,8 @@ spec:
                 name: event-config
             - secretRef:
                 name: db-credentials
+            - secretRef:
+                name: app-secrets
           env:
             - name: DB_HOST
               value: postgres

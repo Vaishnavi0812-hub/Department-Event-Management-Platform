@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Cancel registration{% endblock %}
+{% block content %}
+<div class="card border-0 shadow-sm mx-auto" style="max-width: 28rem">
+  <div class="card-body p-4">
+    <h1 class="h4 mb-2"><i class="bi bi-calendar-x me-2"></i>Cancel a registration</h1>
+    <p class="text-body-secondary small">Enter the email you registered with and the cancellation code you were shown after registering.
+      Lost the code? Ask the event admin to remove you.</p>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="mb-3">
+        <label class="form-label" for="email">Email</label>
+        <input class="form-control" id="email" name="email" type="email" required value="{{ email }}">
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="code">Cancellation code</label>
+        <input class="form-control text-uppercase font-monospace" id="code" name="code" required maxlength="16" placeholder="e.g. 3FA9C21B">
+      </div>
+      <button class="btn btn-danger w-100" type="submit">Cancel my registration</button>
+    </form>
+  </div>
+</div>
+{% endblock %}
