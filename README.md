@@ -105,11 +105,11 @@ docker rm -f evtest-db && docker network rm evtest
 
 ### One-time setup
 1. **Tools**: Docker Desktop, minikube (`winget install Kubernetes.minikube`) and kubectl (comes with Docker Desktop).
-2. **Start minikube first** (Jenkins joins its Docker network):
+2. **Start minikube**:
    ```bash
    minikube start --driver=docker
    ```
-3. **Start Jenkins**:
+3. **Start Jenkins** (can run before minikube is up):
    ```bash
    docker compose -f jenkins/docker-compose.yml up -d --build
    docker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
@@ -122,7 +122,8 @@ docker rm -f evtest-db && docker network rm evtest
    ```powershell
    .\scripts\jenkins-kubeconfig.ps1
    ```
-   It writes `%USERPROFILE%\jenkins-kubeconfig.yaml`. In Jenkins add it as *Secret file* with **ID = `kubeconfig-minikube`**.
+   It connects the Jenkins container to minikube's network and writes `%USERPROFILE%\jenkins-kubeconfig.yaml`.
+   In Jenkins add that file as *Secret file* with **ID = `kubeconfig-minikube`**.
 6. **Pipeline job**: *New Item → Pipeline*, name `event-platform`. Under *Pipeline*: *Pipeline script from SCM*,
    SCM *Git*, Repository URL `https://github.com/Vaishnavi0812-hub/Department-Event-Management-Platform.git`,
    branch `*/main`, Script Path `Jenkinsfile`. Save, then **Build Now**.
@@ -144,7 +145,7 @@ minikube service event-app -n events --url
 ```
 
 > The Docker Hub repository is created public on the first push, so minikube can pull it without a password.
-> After restarting the PC: `minikube start`, then `docker start jenkins` (Jenkins must start after minikube).
+> After restarting the PC: start Docker Desktop and run `minikube start` (Jenkins restarts by itself).
 > If minikube was deleted and recreated, run `scripts/jenkins-kubeconfig.ps1` again and update the credential.
 
 ## 4. Deploy with Ansible (alternative, Linux / WSL)
