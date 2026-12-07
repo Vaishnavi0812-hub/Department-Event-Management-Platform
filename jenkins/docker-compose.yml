@@ -1,0 +1,26 @@
+# Local Jenkins for the CI/CD pipeline.
+#   Start minikube FIRST (this joins its "minikube" Docker network so Jenkins can reach the cluster):
+#     minikube start --driver=docker
+#     docker compose -f jenkins/docker-compose.yml up -d --build
+#   Then open http://localhost:8080
+services:
+  jenkins:
+    build: .
+    image: event-jenkins:lts
+    container_name: jenkins
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - default
+      - minikube
+
+networks:
+  minikube:
+    external: true   # created by `minikube start --driver=docker`
+
+volumes:
+  jenkins_home:

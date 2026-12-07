@@ -1,147 +1,162 @@
 # Department Event Management Platform
 
-A Flask + PostgreSQL web app for managing department seminars, workshops and student events:
-add events, list events, and register students with a per-event **seat limit**.
-It is packaged with Docker, deployed to Kubernetes (minikube), and automated with Ansible.
+A Flask + PostgreSQL web app for department seminars, workshops and student events. Admins post events with a
+**seat limit**; students register, and once an event is full new registrations go on a **waitlist**.
+
+It is packaged with **Docker**, deployed to **Kubernetes** (minikube), and shipped by a **Jenkins** pipeline that
+pulls from **GitHub**, runs the tests, pushes the image to **Docker Hub** and deploys it. An **Ansible** playbook
+is kept as a second, local deploy path.
 
 ```
-event-platform/
-├── app/                 Flask app, requirements, Dockerfile
+GitHub ──poll──▶ Jenkins ──▶ test (pytest + Postgres) ──▶ build image ──▶ push to Docker Hub ──▶ deploy to minikube
+```
+
+```
+Department-Event-Management-Platform/
+├── app/                 Flask app, templates, tests, Dockerfile (test + runtime stages)
 ├── docker-compose.yml   Local test stack (app + postgres)
+├── Jenkinsfile          CI/CD pipeline
+├── jenkins/             Jenkins image (with docker + kubectl) and its compose file
+├── scripts/             jenkins-kubeconfig.ps1: gives Jenkins access to minikube
 ├── k8s/                 Namespace, ConfigMap, Secret, Postgres, App manifests
-└── ansible/             inventory, setup.yml (tooling), deploy.yml (minikube deploy)
+└── ansible/             inventory, setup.yml (tooling), deploy.yml (local minikube deploy)
 ```
 
-## Features
-- **Modern campus UI** (Bootstrap 5 + custom indigo/violet theme): hero home page with live stats,
-  responsive event cards, seat progress bars, dark mode toggle (remembered per browser)
-- **Two separate logins**
-  - **Students** sign up at `/signup` (name, email, password, optional roll no / department / year) and log in at `/login`.
-    Logged-in students register in one click. They get a personal dashboard (`/me`), a profile page and a password change form
-  - **Admin** logs in at `/admin/login` (credentials from the `app-secrets` Secret) and gets an admin area with a sidebar
-  - **Guests** can still register with just name + email, as before
-  - Passwords are hashed (werkzeug scrypt). Failed logins, and wrong cancellation codes, are limited to
-    10 per IP per 15 minutes. Guest registrations (form and API) are limited to `GUEST_REG_LIMIT` per IP
-    per hour (default 30; over the limit the API returns `429`). All counted in Postgres so the limits hold
-    across workers and replicas
-- **QR e-tickets**: every registration has a ticket (`/tickets/<code>`) with a QR code. The admin checks people in at
-  `/admin/scan` with the in-page camera scanner (Chrome/Edge, HTTPS or localhost), a phone camera
-  (the QR opens the check-in page), a USB barcode scanner, or by typing the code
-- **Feedback & ratings**: from the event day on, attendees rate the event (1–5★) and comment from their ticket.
-  Averages and comments show on the event page and the dashboard
-- **Certificates**: checked-in attendees get a printable A4 certificate of participation, with a QR code that
-  links to a public verification page (`/verify/<code>`)
-- **Announcements** (admin): shown on the home page and every student dashboard, with optional pin and expiry date
-- **Points, badges & leaderboard**: +10 per attended event, +2 per confirmed registration, +3 per feedback;
-  6 badges (First Step, Regular, Event Champion, Explorer, Voice of the Crowd, Early Bird); public `/leaderboard`
-  (students can opt out). Student dashboards also show "Recommended for you" events
-- **Search & filter**: free-text search (title/description/venue), category filter, upcoming / past / all
-- **Admin-only actions**: only the admin can add, edit or delete events and see who registered
-- **Edit / delete events**: the seat limit can't be lowered below the number of confirmed seats
-- **Richer events**: start/end time, organizer, speaker, registration deadline, and a poster image
-  (PNG/JPEG/GIF/WebP, max 2 MB, stored in Postgres so every replica can serve it)
-- **Waitlist**: when an event is full, students join a waitlist. When a seat frees up (cancellation,
-  admin removal, or a higher seat limit) the earliest waitlisted student gets it automatically
-- **Attendee list + CSV export** per event (admin only), with status, check-in and remove buttons
-- **Attendance**: the admin checks students in on the event page. Attendance shows on the dashboard and in the CSV
-- **Admin dashboard** (`/admin`): KPIs (upcoming, seats, waitlist, attendance, students, average rating),
-  registrations per day (30 days), seats by category, turnout (seats vs attended) at recent events,
-  top-rated events, latest feedback, most active students, fill level of upcoming events, latest sign-ups.
-  There is also a student list (`/admin/students`) with search and per-student stats
-- **My registrations**: each browser remembers the registrations made in it. Students can add
-  registrations made elsewhere by entering the email and cancellation code, then cancel or leave the waitlist from that list.
-  An email alone is not enough to see registrations, because emails are not verified
-- **Calendar**: month view (`/calendar`) plus `.ics` downloads for one event or all upcoming events
-- **Cancel registration**: students get an 8-character cancellation code when they register and can
-  cancel at `/cancel` with their email + code, which frees the seat
+## Roles
 
-| Route | Purpose |
-|---|---|
-| `GET /` | Events list. Query params: `q`, `category`, `when=upcoming\|past\|all` (default upcoming) |
-| `GET /events/<id>` | Event details + register form (admin also sees registrations) |
-| `GET/POST /events/add`, `/events/<id>/edit` | Create / edit an event (admin) |
-| `POST /events/<id>/delete` | Delete an event and its registrations (admin) |
-| `POST /events/<id>/register` | Register a student; joins the waitlist when full (blocked when past, after the deadline, duplicate email, or `REGISTRATION_OPEN=false`) |
-| `GET /events/<id>/poster` | Event poster image |
-| `GET /events/<id>.ics`, `GET /calendar.ics` | Calendar file for one event / all upcoming events |
-| `GET /calendar?month=YYYY-MM` | Month calendar |
-| `GET /events/<id>/registrations.csv` | Download registrations with status and check-in time (admin) |
-| `POST /events/<id>/registrations/<rid>/checkin` | Toggle attendance check-in (admin) |
-| `GET /admin` | Admin dashboard |
-| `GET/POST /my-registrations` | This browser's registrations; add one with email + code |
-| `POST /my-registrations/<rid>/cancel` | Cancel one of this browser's registrations |
-| `GET/POST /cancel` | Cancel a registration with email + cancellation code |
-| `GET/POST /signup`, `GET/POST /login` | Student sign-up / login |
-| `GET/POST /admin/login`, `POST /logout` | Admin login / log out (either role) |
-| `GET /me`, `GET/POST /me/profile` | Student dashboard; profile + password change |
-| `GET /leaderboard` | Points leaderboard |
-| `GET /tickets/<code>`, `GET /tickets/<code>/qr.svg` | E-ticket page and its QR code |
-| `POST /tickets/<code>/feedback` | Rate an event (from the event day on) |
-| `GET /tickets/<code>/certificate`, `GET /verify/<code>` | Printable certificate (after check-in); public verification |
-| `GET /admin/scan`, `GET/POST /admin/checkin/<code>` | Ticket scanner and check-in confirmation (admin) |
-| `GET/POST /admin/announcements` | Publish / delete announcements (admin) |
-| `GET /admin/students` | Student accounts with stats (admin) |
-| `GET /api/events` | JSON list (same `q` / `category` / `when` params, default `all`) |
-| `GET /api/events/<id>` | JSON for one event |
-| `POST /api/events/<id>/register` | `{"name": "...", "email": "..."}` → returns `cancel_code`, `ticket_code`, `status` (`confirmed`/`waitlisted`) and `waitlist_position` |
-| `POST /api/registrations/cancel` | `{"email": "...", "code": "..."}` |
-| `GET /api/config` | Shows the ConfigMap values the app is running with |
-| `GET /health` | Readiness check (verifies DB connectivity) |
+| | Students | Admins |
+|---|---|---|
+| Account creation | `/signup`: name, email, password, optional roll no / department / year | `/admin/signup`: name, email, password **and the admin signup code** |
+| Login | `/login` | `/admin/login` |
+| Can do | Browse events, open an event's full details, register | Post, edit and delete events; see registration counts, registered students and waitlists; remove a registration; export CSV |
+| Can't do | Post or change events, see other students | Register for events |
 
-HTML forms are protected with a per-session CSRF token. Templates live in `app/templates/`.
+- An email belongs to one account only, student or admin.
+- The **admin signup code** comes from `ADMIN_SIGNUP_CODE` (Kubernetes Secret `app-secrets`). Without it nobody can
+  create an admin account, and if it is not set at all, admin sign-up is switched off.
+- Failed logins and wrong admin codes are limited to 10 per IP per 15 minutes (counted in Postgres, so the
+  limit holds across replicas). Passwords are hashed; every form has a CSRF token.
+
+## Seat limit and waitlist
+- Every event has a seat limit (1 to `MAX_REGISTRATIONS`).
+- While seats are free, a registration is **confirmed**. Once the event is full, students are **waitlisted** in
+  the order they registered, and see their position (e.g. "Waitlist #2").
+- When a seat frees up (an admin removes a registration, or raises the seat limit) the first waitlisted student
+  gets it automatically.
+- Admins track this on the **dashboard** (`/admin`: registered / seats and waitlisted per event), on each
+  **event page** (registered students and the waitlist in order) and on **Waitlists** (`/admin/waitlist`:
+  every waiting student across all events).
+
+| Route | Who | Purpose |
+|---|---|---|
+| `GET /` | everyone | Event list (`q`, `category`, `when=upcoming\|past\|all`) |
+| `GET /events/<id>` | everyone | Event details; students register here, admins also see registrations and the waitlist |
+| `POST /events/<id>/register` | student | Register (confirmed, or waitlisted when full) |
+| `GET/POST /signup`, `/login` | | Student sign-up / login |
+| `GET/POST /admin/signup`, `/admin/login` | | Admin sign-up (needs the code) / login |
+| `POST /logout` | | Log out |
+| `GET /admin` | admin | Dashboard: totals, registrations per event, latest registrations |
+| `GET /admin/waitlist` | admin | All waitlists |
+| `GET/POST /events/add`, `/events/<id>/edit`, `POST /events/<id>/delete` | admin | Post / edit / delete events |
+| `POST /events/<id>/registrations/<rid>/delete` | admin | Remove a registration (frees the seat for the waitlist) |
+| `GET /events/<id>/registrations.csv` | admin | CSV of registered + waitlisted students |
+| `GET /api/events`, `/api/events/<id>`, `/api/config` | everyone | Read-only JSON |
+| `GET /health` | | Readiness check (verifies DB connectivity) |
 
 ## Configuration
 | Variable | Source | Example |
 |---|---|---|
-| `DEPT_NAME` | ConfigMap `event-config` | Department of Computer Science |
-| `EVENT_CATEGORIES` | ConfigMap | Seminar,Workshop,Student Event,Hackathon |
-| `MAX_REGISTRATIONS` | ConfigMap | 50 |
-| `REGISTRATION_OPEN` | ConfigMap | true / false |
-| `WELCOME_BANNER` | ConfigMap | Welcome! Register early... |
+| `DEPT_NAME`, `EVENT_CATEGORIES`, `MAX_REGISTRATIONS`, `REGISTRATION_OPEN`, `WELCOME_BANNER` | ConfigMap `event-config` | see `k8s/01-configmap.yaml` |
 | `POSTGRES_DB/USER/PASSWORD` | Secret `db-credentials` | eventsdb / eventuser / eventpass |
 | `DB_HOST`, `DB_PORT` | Deployment env | postgres / 5432 |
-| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | Secret `app-secrets` (created by `deploy.yml`, not in git) | admin / random, printed by the playbook |
-| `FLASK_SECRET_KEY` | Secret `app-secrets` (created by `deploy.yml`, not in git) | random; must be the same on every replica |
-| `GUEST_REG_LIMIT` | Deployment env (optional) | 30 guest registrations per IP per hour |
+| `ADMIN_SIGNUP_CODE` | Secret `app-secrets` (created by Jenkins or `deploy.yml`, not in git) | random |
+| `FLASK_SECRET_KEY` | Secret `app-secrets` | random; must be the same on every replica |
+
+To read the admin signup code of a deployed cluster:
+```bash
+kubectl -n events get secret app-secrets -o jsonpath='{.data.ADMIN_SIGNUP_CODE}' | base64 -d; echo
+```
+(In PowerShell: `[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((kubectl -n events get secret app-secrets -o jsonpath='{.data.ADMIN_SIGNUP_CODE}')))`)
 
 ---
 
-## 1. One-time setup (needs sudo)
+## 1. Run locally with Docker Compose
 
+Needs Docker Desktop running.
 ```bash
-sudo apt update && sudo apt install -y ansible
-cd ansible
-ansible-playbook setup.yml --ask-become-pass
-newgrp docker        # or log out and back in, so docker works without sudo
-docker ps            # should work without sudo now
-```
-
-## 2. Local test with Docker Compose (optional)
-
-```bash
-docker compose up --build
+docker compose up --build -d
 # open http://localhost:5000
+# admin sign-up: http://localhost:5000/admin/signup with code  local-admin-code
 docker compose down -v      # stop and delete the local DB volume
 ```
 
-## 3. Deploy to minikube with Ansible
+## 2. Run the tests
+
+The tests run in the `test` stage of `app/Dockerfile` against a throw-away Postgres container (exactly what Jenkins does):
+```bash
+docker network create evtest
+docker run -d --name evtest-db --network evtest -e POSTGRES_DB=eventsdb -e POSTGRES_USER=eventuser -e POSTGRES_PASSWORD=eventpass postgres:16-alpine
+docker build --target test -t event-app-test app
+docker run --rm --network evtest -e DB_HOST=evtest-db event-app-test
+docker rm -f evtest-db && docker network rm evtest
+```
+
+## 3. CI/CD with GitHub, Jenkins and Docker Hub
+
+### One-time setup
+1. **Tools**: Docker Desktop, minikube (`winget install Kubernetes.minikube`) and kubectl (comes with Docker Desktop).
+2. **Start minikube first** (Jenkins joins its Docker network):
+   ```bash
+   minikube start --driver=docker
+   ```
+3. **Start Jenkins**:
+   ```bash
+   docker compose -f jenkins/docker-compose.yml up -d --build
+   docker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
+   ```
+   Open http://localhost:8080, paste the password, choose **Install suggested plugins** and create your Jenkins user.
+4. **Docker Hub credential**: on hub.docker.com go to *Account settings → Personal access tokens* and create a
+   token with *Read & Write* access. In Jenkins: *Manage Jenkins → Credentials → (global) → Add credentials →
+   Username with password*. Username = your Docker Hub username, Password = the token, **ID = `dockerhub-creds`**.
+5. **minikube credential**: in PowerShell run
+   ```powershell
+   .\scripts\jenkins-kubeconfig.ps1
+   ```
+   It writes `%USERPROFILE%\jenkins-kubeconfig.yaml`. In Jenkins add it as *Secret file* with **ID = `kubeconfig-minikube`**.
+6. **Pipeline job**: *New Item → Pipeline*, name `event-platform`. Under *Pipeline*: *Pipeline script from SCM*,
+   SCM *Git*, Repository URL `https://github.com/Vaishnavi0812-hub/Department-Event-Management-Platform.git`,
+   branch `*/main`, Script Path `Jenkinsfile`. Save, then **Build Now**.
+
+### What a build does
+| Stage | |
+|---|---|
+| Checkout | Clones the repo; tags the image `<build number>-<git sha>` |
+| Test | Starts Postgres, builds the `test` image, runs pytest |
+| Build & push | Builds the runtime image and pushes `<dockerhub-user>/event-app:<tag>` and `:latest` to Docker Hub |
+| Deploy | Creates `app-secrets` on the first deploy, applies `k8s/`, points the app at the pushed image, waits for the rollout |
+
+After the first build Jenkins checks GitHub every ~2 minutes, so every `git push` to `main` is tested and deployed
+automatically. (GitHub webhooks can't reach a Jenkins on `localhost`; polling avoids needing a public URL.)
+
+Open the deployed app:
+```bash
+minikube service event-app -n events --url
+```
+
+> The Docker Hub repository is created public on the first push, so minikube can pull it without a password.
+> After restarting the PC: `minikube start`, then `docker start jenkins` (Jenkins must start after minikube).
+> If minikube was deleted and recreated, run `scripts/jenkins-kubeconfig.ps1` again and update the credential.
+
+## 4. Deploy with Ansible (alternative, Linux / WSL)
 
 ```bash
 cd ansible
-ansible-playbook deploy.yml
+ansible-playbook setup.yml --ask-become-pass   # one-time: Docker, kubectl, minikube (Ubuntu/Debian)
+ansible-playbook deploy.yml                    # builds event-app:1.0 locally, loads it into minikube, deploys
 ```
-This starts minikube (docker driver), builds `event-app:1.0`, loads it into minikube,
-applies every manifest in `k8s/`, waits for both rollouts and prints the service URL.
-
-On the first deploy it also creates the `app-secrets` Secret with a random admin password and session key,
-and prints the admin login once (it also replaces the old `admin123` demo secret if a cluster still has it).
-To choose the password yourself: `ADMIN_PASSWORD='...' ansible-playbook deploy.yml` on a first deploy.
-To see it again later:
-```bash
-kubectl -n events get secret app-secrets -o jsonpath='{.data.ADMIN_PASSWORD}' | base64 -d; echo
-```
-
-The app is also reachable at `http://$(minikube ip):30080`.
+On the first deploy it creates `app-secrets` and prints the admin signup code once. To choose it yourself:
+`ADMIN_SIGNUP_CODE='...' ansible-playbook deploy.yml`. This path uses the locally built image, not Docker Hub;
+the next Jenkins build switches the cluster back to the Docker Hub image.
 
 ### Manual equivalent
 ```bash
@@ -149,20 +164,18 @@ minikube start --driver=docker
 docker build -t event-app:1.0 app/
 minikube image load event-app:1.0
 kubectl apply -f k8s/00-namespace.yaml
-kubectl -n events create secret generic app-secrets --from-literal=ADMIN_USERNAME=admin \
-  --from-literal=ADMIN_PASSWORD="$(openssl rand -base64 12)" --from-literal=FLASK_SECRET_KEY="$(openssl rand -hex 32)"
+kubectl -n events create secret generic app-secrets \
+  --from-literal=ADMIN_SIGNUP_CODE="$(openssl rand -hex 8)" --from-literal=FLASK_SECRET_KEY="$(openssl rand -hex 32)"
 kubectl apply -f k8s/
-kubectl -n events rollout status deployment/postgres
 kubectl -n events rollout status deployment/event-app
 minikube service event-app -n events --url
 ```
 
-## 4. Demo: change config without rebuilding
+## Change config without rebuilding
 ```bash
 kubectl -n events edit configmap event-config      # e.g. REGISTRATION_OPEN: "false"
 kubectl -n events rollout restart deployment/event-app
 ```
-Refresh the page: the banner/state changes, and the header shows which pod served the request.
 
 ## Useful commands
 ```bash
@@ -173,6 +186,4 @@ kubectl delete namespace events        # tear down
 minikube stop
 ```
 
-**Always run `minikube stop` before shutting down or rebooting the machine.** Otherwise the minikube
-container is killed and Postgres doesn't shut down cleanly. It recovers from its write-ahead log on
-the next start, but a clean stop avoids relying on crash recovery.
+**Always run `minikube stop` before shutting down the machine**, so Postgres shuts down cleanly.

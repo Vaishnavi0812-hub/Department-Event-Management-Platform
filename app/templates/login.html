@@ -6,38 +6,31 @@
     <div class="card border-0 shadow-sm overflow-hidden">
       <div class="hero p-4 text-center">
         <div class="brand-mark mb-2" style="width:3rem;height:3rem;font-size:1.3rem"><i class="bi {{ 'bi-shield-lock' if mode == 'admin' else 'bi-mortarboard' }}"></i></div>
-        <h1 class="h4 mb-1">{{ 'Staff / admin login' if mode == 'admin' else 'Welcome back' }}</h1>
-        <p class="mb-0 small opacity-75">{{ 'Manage events, tickets and attendance' if mode == 'admin' else 'Log in to register in one click, get e-tickets and earn badges' }}</p>
+        <h1 class="h4 mb-1">{{ 'Admin login' if mode == 'admin' else 'Student login' }}</h1>
+        <p class="mb-0 small opacity-75">{{ 'Post events and track registrations and waitlists' if mode == 'admin' else 'Log in to register for events' }}</p>
       </div>
       <div class="card-body p-4">
         <ul class="nav nav-pills nav-fill mb-4 p-1 rounded-3" style="background: var(--bs-secondary-bg)">
-          <li class="nav-item"><a class="nav-link py-1 {{ 'active' if mode != 'admin' }}" href="{{ url_for('login', next=next or None) }}"><i class="bi bi-mortarboard me-1"></i>Student</a></li>
-          <li class="nav-item"><a class="nav-link py-1 {{ 'active' if mode == 'admin' }}" href="{{ url_for('admin_login', next=next or None) }}"><i class="bi bi-shield-lock me-1"></i>Admin</a></li>
+          <li class="nav-item"><a class="nav-link py-1 {{ 'active' if mode != 'admin' }}" href="{{ url_for('login') }}"><i class="bi bi-mortarboard me-1"></i>Student</a></li>
+          <li class="nav-item"><a class="nav-link py-1 {{ 'active' if mode == 'admin' }}" href="{{ url_for('admin_login') }}"><i class="bi bi-shield-lock me-1"></i>Admin</a></li>
         </ul>
         <form method="post" action="{{ url_for('admin_login') if mode == 'admin' else url_for('login') }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="next" value="{{ next }}">
-          {% if mode == 'admin' %}
-          <div class="form-floating mb-3">
-            <input class="form-control" id="username" name="username" placeholder="Username" autocomplete="username" required autofocus>
-            <label for="username">Username</label>
-          </div>
-          {% else %}
           <div class="form-floating mb-3">
             <input class="form-control" id="email" name="email" type="email" placeholder="you@college.edu" autocomplete="email" required autofocus value="{{ email or '' }}">
             <label for="email">Email</label>
           </div>
-          {% endif %}
           <div class="form-floating mb-3">
             <input class="form-control" id="password" name="password" type="password" placeholder="Password" autocomplete="current-password" required>
             <label for="password">Password</label>
           </div>
-          <button class="btn btn-gradient w-100 py-2" type="submit">Log in</button>
+          <button class="btn btn-gradient w-100 py-2" type="submit">Log in{{ ' as admin' if mode == 'admin' }}</button>
         </form>
-        {% if mode != 'admin' %}
-        <p class="text-center small text-body-secondary mt-4 mb-0">New here? <a href="{{ url_for('signup', next=next or None) }}" class="fw-semibold">Create a student account</a><br>
-          or keep <a href="{{ url_for('index') }}">registering as a guest</a> with just your name and email.</p>
-        {% endif %}
+        <p class="text-center small text-body-secondary mt-4 mb-0">
+          {% if mode == 'admin' %}No admin account yet? <a href="{{ url_for('admin_signup') }}" class="fw-semibold">Create an admin account</a> (needs the admin signup code).
+          {% else %}New here? <a href="{{ url_for('signup', next=next or None) }}" class="fw-semibold">Create a student account</a>{% endif %}
+        </p>
       </div>
     </div>
   </div>

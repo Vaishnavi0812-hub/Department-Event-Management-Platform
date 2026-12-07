@@ -1,29 +1,42 @@
 {% extends "base.html" %}
-{% block title %}Create account{% endblock %}
+{% block title %}{{ 'Admin sign up' if mode == 'admin' else 'Student sign up' }}{% endblock %}
 {% block content %}
+{% set admin_mode = mode == 'admin' %}
 <div class="row justify-content-center g-4 py-lg-3 align-items-center">
   <div class="col-lg-5 d-none d-lg-block">
-    <span class="eyebrow text-primary">Student account</span>
+    <span class="eyebrow text-primary">{{ 'Admin account' if admin_mode else 'Student account' }}</span>
+    {% if admin_mode %}
+    <h1 class="display-6 mt-2 mb-3">Run your department's events.</h1>
+    <ul class="list-unstyled d-grid gap-3 mt-4">
+      <li class="d-flex gap-3"><span class="icon-tile tile-indigo"><i class="bi bi-plus-circle-fill"></i></span>
+        <div><div class="fw-semibold">Post events</div><div class="small text-body-secondary">Seminars, workshops and student events, each with its own seat limit.</div></div></li>
+      <li class="d-flex gap-3"><span class="icon-tile tile-violet"><i class="bi bi-people-fill"></i></span>
+        <div><div class="fw-semibold">Track registrations</div><div class="small text-body-secondary">See how many students hold a seat at every event.</div></div></li>
+      <li class="d-flex gap-3"><span class="icon-tile tile-amber"><i class="bi bi-hourglass-split"></i></span>
+        <div><div class="fw-semibold">Track waitlists</div><div class="small text-body-secondary">See who is waiting once an event is full, in the order they'll get a seat.</div></div></li>
+    </ul>
+    {% else %}
     <h1 class="display-6 mt-2 mb-3">Your campus events,<br>all in one place.</h1>
     <ul class="list-unstyled d-grid gap-3 mt-4">
-      <li class="d-flex gap-3"><span class="icon-tile tile-indigo"><i class="bi bi-lightning-charge-fill"></i></span>
-        <div><div class="fw-semibold">One-click registration</div><div class="small text-body-secondary">No more typing your name and email for every event.</div></div></li>
-      <li class="d-flex gap-3"><span class="icon-tile tile-violet"><i class="bi bi-qr-code"></i></span>
-        <div><div class="fw-semibold">QR e-tickets</div><div class="small text-body-secondary">Show your ticket at the door for fast check-in.</div></div></li>
-      <li class="d-flex gap-3"><span class="icon-tile tile-amber"><i class="bi bi-trophy-fill"></i></span>
-        <div><div class="fw-semibold">Points, badges &amp; leaderboard</div><div class="small text-body-secondary">Attend events and share feedback to climb the ranks.</div></div></li>
-      <li class="d-flex gap-3"><span class="icon-tile tile-green"><i class="bi bi-award-fill"></i></span>
-        <div><div class="fw-semibold">Participation certificates</div><div class="small text-body-secondary">Download a verifiable certificate for every event you attend.</div></div></li>
+      <li class="d-flex gap-3"><span class="icon-tile tile-indigo"><i class="bi bi-search"></i></span>
+        <div><div class="fw-semibold">Browse every event</div><div class="small text-body-secondary">Date, time, venue, speaker and seats left.</div></div></li>
+      <li class="d-flex gap-3"><span class="icon-tile tile-violet"><i class="bi bi-lightning-charge-fill"></i></span>
+        <div><div class="fw-semibold">Register in one click</div><div class="small text-body-secondary">If an event is full you join the waitlist and get a seat automatically when one frees up.</div></div></li>
     </ul>
+    {% endif %}
   </div>
   <div class="col-md-9 col-lg-6">
     <div class="card border-0 shadow-sm">
       <div class="card-body p-4 p-md-5">
-        <h2 class="h4 mb-1">Create your account</h2>
-        <p class="text-body-secondary small mb-4">Already have one? <a href="{{ url_for('login', next=next or None) }}">Log in</a></p>
+        <h2 class="h4 mb-1">{{ 'Create an admin account' if admin_mode else 'Create your student account' }}</h2>
+        <p class="text-body-secondary small mb-4">Already have one? <a href="{{ url_for('admin_login') if admin_mode else url_for('login', next=next or None) }}">Log in</a>
+          · {% if admin_mode %}<a href="{{ url_for('signup') }}">Student sign up instead</a>{% else %}<a href="{{ url_for('admin_signup') }}">Admin sign up instead</a>{% endif %}</p>
+        {% if admin_mode and not signup_enabled %}
+        <div class="alert alert-warning mb-0">Admin sign-up is switched off on this server: no <code>ADMIN_SIGNUP_CODE</code> is configured.</div>
+        {% else %}
         <form method="post" class="row g-3">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input type="hidden" name="next" value="{{ next }}">
+          {% if not admin_mode %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
           <div class="col-12">
             <label class="form-label" for="name">Full name</label>
             <input class="form-control" id="name" name="name" required maxlength="150" autocomplete="name" value="{{ f.name or '' }}">
@@ -32,6 +45,7 @@
             <label class="form-label" for="email">Email</label>
             <input class="form-control" id="email" name="email" type="email" required maxlength="200" autocomplete="email" value="{{ f.email or '' }}">
           </div>
+          {% if not admin_mode %}
           <div class="col-sm-6">
             <label class="form-label" for="roll_no">Roll number <span class="text-body-secondary small">(optional)</span></label>
             <input class="form-control" id="roll_no" name="roll_no" maxlength="40" value="{{ f.roll_no or '' }}">
@@ -47,6 +61,7 @@
             <label class="form-label" for="department">Department / programme <span class="text-body-secondary small">(optional)</span></label>
             <input class="form-control" id="department" name="department" maxlength="150" placeholder="e.g. MCA" value="{{ f.department or '' }}">
           </div>
+          {% endif %}
           <div class="col-sm-6">
             <label class="form-label" for="password">Password</label>
             <input class="form-control" id="password" name="password" type="password" required minlength="8" autocomplete="new-password">
@@ -56,15 +71,16 @@
             <label class="form-label" for="confirm">Confirm password</label>
             <input class="form-control" id="confirm" name="confirm" type="password" required minlength="8" autocomplete="new-password">
           </div>
+          {% if admin_mode %}
           <div class="col-12">
-            <div class="form-check">
-              <input class="form-check-input" type="checkbox" id="show_on_leaderboard" name="show_on_leaderboard" value="1"
-                     {{ 'checked' if not f or f.show_on_leaderboard }}>
-              <label class="form-check-label" for="show_on_leaderboard">Show my name on the public leaderboard</label>
-            </div>
+            <label class="form-label" for="admin_code"><i class="bi bi-key me-1"></i>Admin signup code</label>
+            <input class="form-control" id="admin_code" name="admin_code" type="password" required autocomplete="off">
+            <div class="form-text">Ask the person who deployed the platform. It is stored in the <code>app-secrets</code> Kubernetes Secret.</div>
           </div>
-          <div class="col-12"><button class="btn btn-gradient w-100 py-2" type="submit">Create account</button></div>
+          {% endif %}
+          <div class="col-12"><button class="btn btn-gradient w-100 py-2" type="submit">{{ 'Create admin account' if admin_mode else 'Create student account' }}</button></div>
         </form>
+        {% endif %}
       </div>
     </div>
   </div>

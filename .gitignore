@@ -9,3 +9,7 @@ venv/
 .idea/
 .vscode/
 install.sh
+
+# Jenkins / Kubernetes credentials
+*kubeconfig*.yaml
+.deploy-image

@@ -5,7 +5,7 @@
 {% set past = state == 'past' %}
 <nav aria-label="breadcrumb">
   <ol class="breadcrumb">
-    <li class="breadcrumb-item"><a href="{{ url_for('index') }}">Events</a></li>
+    <li class="breadcrumb-item"><a href="{{ url_for('dashboard') if is_admin else url_for('index') }}">{{ 'Admin' if is_admin else 'Events' }}</a></li>
     <li class="breadcrumb-item active" aria-current="page">{{ e.title }}</li>
   </ol>
 </nav>
@@ -18,138 +18,112 @@
       <div class="flex-grow-1">
         <div class="d-flex flex-wrap gap-1 mb-1">
           <span class="badge text-bg-primary bg-opacity-75">{{ e.category }}</span>
-          {% if past %}<span class="badge text-bg-secondary">Past event</span>{% endif %}
+          {% if past %}<span class="badge text-bg-secondary">Past event</span>
+          {% elif state == 'waitlist' %}<span class="badge text-bg-warning">Full · waitlist open</span>{% endif %}
         </div>
         <h1 class="h3 mb-1">{{ e.title }}</h1>
-        {% if rating.n %}<div class="small mb-1"><span class="stars">{{ stars(rating.avg) }}</span>
-          <span class="fw-semibold">{{ rating.avg }}</span> <span class="text-body-secondary">({{ rating.n }} rating{{ 's' if rating.n != 1 }})</span></div>{% endif %}
         <div class="meta-list text-body-secondary">
           <span><i class="bi bi-calendar3 me-1"></i>{{ e.event_date.strftime('%A, %d %B %Y') }}</span>
           {% if time_range(e) %}<span><i class="bi bi-clock me-1"></i>{{ time_range(e) }}</span>{% endif %}
           <span><i class="bi bi-geo-alt me-1"></i>{{ e.venue or 'Venue TBA' }}</span>
         </div>
       </div>
+      {% if is_admin %}
       <div class="d-flex flex-wrap gap-2">
-        <a class="btn btn-outline-secondary" href="{{ url_for('event_ics', event_id=e.id) }}"><i class="bi bi-calendar-plus me-1"></i>Add to calendar</a>
-        {% if is_admin %}
         <a class="btn btn-outline-primary" href="{{ url_for('edit_event', event_id=e.id) }}"><i class="bi bi-pencil me-1"></i>Edit</a>
         <button class="btn btn-outline-danger" type="button" data-bs-toggle="modal" data-bs-target="#deleteModal"><i class="bi bi-trash me-1"></i>Delete</button>
-        {% endif %}
       </div>
+      {% endif %}
     </div>
-    {% if e.organizer or e.speaker or e.reg_deadline %}
     <dl class="row small mt-3 mb-0">
       {% if e.organizer %}<dt class="col-sm-3 col-lg-2 text-body-secondary fw-normal">Organizer</dt><dd class="col-sm-9 col-lg-10">{{ e.organizer }}</dd>{% endif %}
       {% if e.speaker %}<dt class="col-sm-3 col-lg-2 text-body-secondary fw-normal">Speaker</dt><dd class="col-sm-9 col-lg-10">{{ e.speaker }}</dd>{% endif %}
+      <dt class="col-sm-3 col-lg-2 text-body-secondary fw-normal">Seat limit</dt><dd class="col-sm-9 col-lg-10">{{ e.seat_limit }} students</dd>
       {% if e.reg_deadline %}<dt class="col-sm-3 col-lg-2 text-body-secondary fw-normal">Register by</dt><dd class="col-sm-9 col-lg-10">{{ e.reg_deadline.strftime('%A, %d %B %Y') }}</dd>{% endif %}
     </dl>
-    {% endif %}
     {% if e.description %}<p class="mt-3 mb-0" style="white-space: pre-line">{{ e.description }}</p>{% endif %}
     <div class="mt-4" style="max-width: 32rem">{{ seat_bar(e) }}</div>
   </div>
 </div>
 
+{% if not is_admin %}
 <div class="card border-0 shadow-sm mb-4">
   <div class="card-body p-4">
     <h2 class="h5 mb-3"><i class="bi bi-person-plus me-2"></i>{{ 'Your registration' if mine else 'Register' }}</h2>
     {% if mine %}
-      <div class="d-flex flex-wrap align-items-center gap-3">
-        {% if mine.status == 'waitlisted' %}<span class="badge text-bg-warning fs-6"><i class="bi bi-hourglass-split me-1"></i>Waitlist #{{ mine.waitlist_pos }}</span>
-        {% elif mine.checked_in_at %}<span class="badge text-bg-success fs-6"><i class="bi bi-check2-circle me-1"></i>Attended</span>
-        {% else %}<span class="badge text-bg-success fs-6"><i class="bi bi-check2 me-1"></i>You're going!</span>{% endif %}
-        <a class="btn btn-gradient" href="{{ url_for('ticket', code=mine.ticket_code) }}"><i class="bi bi-qr-code me-1"></i>Open e-ticket</a>
-        {% if mine.checked_in_at %}<a class="btn btn-outline-success" href="{{ url_for('certificate', code=mine.ticket_code) }}"><i class="bi bi-award me-1"></i>Certificate</a>{% endif %}
-        {% if not past and not mine.checked_in_at %}
-        <form method="post" action="{{ url_for('my_registration_cancel', reg_id=mine.id) }}" class="m-0" data-confirm="Cancel your registration for {{ e.title }}?">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button class="btn btn-outline-danger" type="submit">{{ 'Leave waitlist' if mine.status == 'waitlisted' else 'Cancel registration' }}</button>
-        </form>
-        {% endif %}
-      </div>
+      {% if mine.status == 'waitlisted' %}
+      <span class="badge text-bg-warning fs-6"><i class="bi bi-hourglass-split me-1"></i>Waitlist #{{ mine.waitlist_pos }}</span>
+      <p class="small text-body-secondary mt-2 mb-0">The event is full. You'll move into a seat automatically, in order, if one frees up.</p>
+      {% else %}
+      <span class="badge text-bg-success fs-6"><i class="bi bi-check2 me-1"></i>Seat confirmed</span>
+      <p class="small text-body-secondary mt-2 mb-0">Registered {{ mine.registered_at.strftime('%d %b %Y, %H:%M') }}.</p>
+      {% endif %}
     {% elif state in ('open', 'waitlist') %}
       {% if state == 'waitlist' %}
-      <div class="alert alert-warning py-2 small"><i class="bi bi-hourglass me-1"></i>This event is full
-        {%- if e.waitlisted %} ({{ e.waitlisted }} already waiting){% endif %}. Join the waitlist and you'll get a
-        seat automatically, in order, if someone cancels.</div>
+      <div class="alert alert-warning py-2 small"><i class="bi bi-hourglass me-1"></i>All {{ e.seat_limit }} seats are taken
+        {%- if e.waitlisted %} ({{ e.waitlisted }} already waiting){% endif %}. Register to join the waitlist: you'll get a
+        seat automatically, in order, if one frees up.</div>
       {% endif %}
-      {{ register_form(e, url_for('event_detail', event_id=e.id), waitlist=state == 'waitlist') }}
-      {% if not student %}
-      <p class="small text-body-secondary mt-2 mb-0">Guests get a cancellation code and an e-ticket saved under
-        <a href="{{ url_for('my_registrations') }}">My tickets</a> in this browser.</p>
-      {% endif %}
+      {{ register_form(e, waitlist=state == 'waitlist') }}
     {% else %}
       <p class="mb-0 text-body-secondary">{{ state_note(state) }}</p>
     {% endif %}
   </div>
 </div>
-
-{% if reviews %}
-<div class="card border-0 shadow-sm mb-4">
-  <div class="card-body p-4">
-    <h2 class="h5 mb-3"><i class="bi bi-chat-quote me-2"></i>What attendees said</h2>
-    <div class="row row-cols-1 row-cols-md-2 g-3">
-      {% for r in reviews %}
-      <div class="col"><div class="p-3 rounded-3 h-100" style="background: var(--bs-secondary-bg)">
-        <div class="stars small">{{ stars(r.rating) }}</div>
-        <div class="small mt-1">“{{ r.comment }}”</div>
-        <div class="small text-body-tertiary mt-1">{{ r.created_at.strftime('%d %b %Y') }}</div>
-      </div></div>
-      {% endfor %}
-    </div>
-  </div>
-</div>
 {% endif %}
 
 {% if is_admin %}
-<div class="card border-0 shadow-sm" id="registrations">
+<div class="row g-3 mb-4">
+  {% for icon, tile, label, value in [
+      ('bi-person-check', 'tile-violet', 'Registered (seat confirmed)', e.registered ~ ' / ' ~ e.seat_limit),
+      ('bi-door-open', 'tile-green', 'Seats left', [e.seat_limit - e.registered, 0]|max),
+      ('bi-hourglass-split', 'tile-amber', 'Waitlisted', e.waitlisted)] %}
+  <div class="col-sm-4"><div class="card border-0 shadow-sm h-100"><div class="card-body d-flex gap-3 align-items-center">
+    <span class="icon-tile {{ tile }}"><i class="bi {{ icon }}"></i></span>
+    <div><div class="small text-body-secondary">{{ label }}</div><div class="h4 mb-0">{{ value }}</div></div>
+  </div></div></div>
+  {% endfor %}
+</div>
+
+{% macro reg_table(rows, waitlist) -%}
+<div class="table-responsive">
+  <table class="table table-hover align-middle mb-0">
+    <thead><tr><th>{{ 'Position' if waitlist else '#' }}</th><th>Name</th><th>Email</th><th>Registered</th><th class="text-end">Remove</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td>{% if waitlist %}<span class="badge text-bg-warning">#{{ r.waitlist_pos }}</span>{% else %}<span class="text-body-secondary">{{ loop.index }}</span>{% endif %}</td>
+        <td>{{ r.student_name }}</td>
+        <td>{{ r.student_email }}</td>
+        <td class="small text-body-secondary">{{ r.registered_at.strftime('%d %b %Y, %H:%M') }}</td>
+        <td class="text-end">
+          <form method="post" action="{{ url_for('remove_registration', event_id=e.id, reg_id=r.id) }}" class="d-inline m-0"
+                data-confirm="Remove {{ r.student_name }} from this event?{{ '' if waitlist else ' Their seat goes to the first student on the waitlist.' }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-sm btn-outline-danger" type="submit" aria-label="Remove {{ r.student_name }}" title="Remove"><i class="bi bi-x-lg"></i></button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{%- endmacro %}
+
+<div class="card border-0 shadow-sm mb-4" id="registrations">
   <div class="card-header bg-transparent d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
-    <div>
-      <h2 class="h5 mb-1"><i class="bi bi-list-check me-2"></i>Registrations</h2>
-      <div class="small text-body-secondary">{{ e.registered }} with a seat · {{ e.waitlisted }} waitlisted · {{ e.attended }} checked in</div>
-    </div>
-    {% if regs %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('export_registrations', event_id=e.id) }}"><i class="bi bi-download me-1"></i>Export CSV</a>{% endif %}
+    <h2 class="h5 mb-0"><i class="bi bi-list-check me-2"></i>Registered students <span class="badge text-bg-primary">{{ confirmed|length }}</span></h2>
+    {% if confirmed or waitlisted %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('export_registrations', event_id=e.id) }}"><i class="bi bi-download me-1"></i>Export CSV</a>{% endif %}
   </div>
-  {% if regs %}
-  <div class="table-responsive">
-    <table class="table table-hover align-middle mb-0">
-      <thead><tr><th>#</th><th>Name</th><th>Email</th><th>Status</th><th>Registered</th><th class="text-end">Actions</th></tr></thead>
-      <tbody>
-        {% for r in regs %}
-        <tr>
-          <td class="text-body-secondary">{{ loop.index }}</td>
-          <td><a class="text-reset" href="{{ url_for('ticket', code=r.ticket_code) }}" title="Open ticket">{{ r.student_name }}</a>
-            {% if r.student_id %}<span class="badge text-bg-primary bg-opacity-50 ms-1" title="Has a student account">account</span>{% endif %}</td>
-          <td>{{ r.student_email }}</td>
-          <td>
-            {% if r.status == 'waitlisted' %}<span class="badge text-bg-warning">Waitlist #{{ r.waitlist_pos }}</span>
-            {% elif r.checked_in_at %}<span class="badge text-bg-success" title="{{ r.checked_in_at.strftime('%d %b %Y, %H:%M') }}"><i class="bi bi-check2 me-1"></i>Attended</span>
-            {% else %}<span class="badge text-bg-primary bg-opacity-75">Seat confirmed</span>{% endif %}
-          </td>
-          <td class="small text-body-secondary">{{ r.registered_at.strftime('%d %b %Y, %H:%M') }}</td>
-          <td class="text-end text-nowrap">
-            {% if r.status == 'confirmed' %}
-            <form method="post" action="{{ url_for('toggle_checkin', event_id=e.id, reg_id=r.id) }}" class="d-inline m-0">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              {% if r.checked_in_at %}
-              <button class="btn btn-sm btn-outline-secondary" type="submit">Undo check-in</button>
-              {% else %}
-              <button class="btn btn-sm btn-outline-success" type="submit"><i class="bi bi-check2-square me-1"></i>Check in</button>
-              {% endif %}
-            </form>
-            {% endif %}
-            <form method="post" action="{{ url_for('remove_registration', event_id=e.id, reg_id=r.id) }}" class="d-inline m-0 js-remove" data-name="{{ r.student_name }}">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <button class="btn btn-sm btn-outline-danger" type="submit" aria-label="Remove {{ r.student_name }}" title="Remove"><i class="bi bi-x-lg"></i></button>
-            </form>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+  {% if confirmed %}{{ reg_table(confirmed, false) }}{% else %}<div class="card-body text-body-secondary">No one has registered yet.</div>{% endif %}
+</div>
+
+<div class="card border-0 shadow-sm" id="waitlist">
+  <div class="card-header bg-transparent py-3">
+    <h2 class="h5 mb-1"><i class="bi bi-hourglass-split me-2"></i>Waitlist <span class="badge text-bg-warning">{{ waitlisted|length }}</span></h2>
+    <div class="small text-body-secondary">In the order they'll get a seat when one frees up.</div>
   </div>
-  {% else %}
-  <div class="card-body text-body-secondary">No one has registered yet.</div>
-  {% endif %}
+  {% if waitlisted %}{{ reg_table(waitlisted, true) }}{% else %}<div class="card-body text-body-secondary">Nobody is waiting.</div>{% endif %}
 </div>
 
 <div class="modal fade" id="deleteModal" tabindex="-1" aria-labelledby="deleteTitle" aria-hidden="true">
@@ -157,7 +131,7 @@
     <div class="modal-content">
       <div class="modal-header"><h2 class="modal-title h5" id="deleteTitle">Delete this event?</h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
-      <div class="modal-body">"{{ e.title }}" and its {{ e.registered }} registration{{ 's' if e.registered != 1 }} will be permanently deleted.</div>
+      <div class="modal-body">"{{ e.title }}" and all {{ e.registered + e.waitlisted }} registration{{ 's' if e.registered + e.waitlisted != 1 }} will be permanently deleted.</div>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Keep it</button>
         <form method="post" action="{{ url_for('delete_event', event_id=e.id) }}" class="m-0">
@@ -168,41 +142,5 @@
     </div>
   </div>
 </div>
-
-<div class="modal fade" id="removeModal" tabindex="-1" aria-labelledby="removeTitle" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered">
-    <div class="modal-content">
-      <div class="modal-header"><h2 class="modal-title h5" id="removeTitle">Remove registration?</h2>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
-      <div class="modal-body">Remove <strong id="removeName"></strong> from this event? Their seat will be freed.</div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-        <button type="button" class="btn btn-danger" id="removeConfirm">Remove</button>
-      </div>
-    </div>
-  </div>
-</div>
-{% endif %}
-{% endblock %}
-
-{% block scripts %}
-{% if is_admin %}
-<script>
-  (function () {
-    var pending = null, el = document.getElementById("removeModal");
-    var modal = new bootstrap.Modal(el);
-    document.querySelectorAll("form.js-remove").forEach(function (form) {
-      form.addEventListener("submit", function (ev) {
-        ev.preventDefault();
-        pending = form;
-        document.getElementById("removeName").textContent = form.dataset.name;
-        modal.show();
-      });
-    });
-    document.getElementById("removeConfirm").addEventListener("click", function () {
-      if (pending) pending.submit();   // form.submit() skips the submit listener
-    });
-  })();
-</script>
 {% endif %}
 {% endblock %}

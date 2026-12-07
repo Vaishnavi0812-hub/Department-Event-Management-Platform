@@ -20,26 +20,22 @@
 </div>
 {%- endmacro %}
 
-{% macro register_form(e, next_url, waitlist=false) -%}
+{# Students register in one click. Admins can't register; guests are sent to log in first. #}
+{% macro register_form(e, waitlist=false) -%}
 {% if student %}
 <form method="post" action="{{ url_for('register', event_id=e.id) }}" class="d-flex flex-wrap align-items-center gap-2">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <input type="hidden" name="next" value="{{ next_url }}">
   <button class="btn {{ 'btn-warning' if waitlist else 'btn-gradient' }} px-4" type="submit">
-    <i class="bi {{ 'bi-hourglass-split' if waitlist else 'bi-lightning-charge-fill' }} me-1"></i>{{ 'Join waitlist' if waitlist else 'Register in one click' }}</button>
+    <i class="bi {{ 'bi-hourglass-split' if waitlist else 'bi-lightning-charge-fill' }} me-1"></i>{{ 'Join waitlist' if waitlist else 'Register' }}</button>
   <span class="small text-body-secondary">as {{ student.name }} ({{ student.email }})</span>
 </form>
+{% elif is_admin %}
+<p class="mb-0 small text-body-secondary"><i class="bi bi-info-circle me-1"></i>Students register from this page. Admin accounts can't register.</p>
 {% else %}
-<form method="post" action="{{ url_for('register', event_id=e.id) }}" class="row g-2">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <input type="hidden" name="next" value="{{ next_url }}">
-  <div class="col-sm-5"><input class="form-control" name="name" placeholder="Your name" aria-label="Your name" required maxlength="150"></div>
-  <div class="col-sm-4"><input class="form-control" name="email" type="email" placeholder="Email" aria-label="Email" required maxlength="200"></div>
-  <div class="col-sm-3 d-grid">
-    <button class="btn {{ 'btn-warning' if waitlist else 'btn-primary' }}" type="submit">{{ 'Join waitlist' if waitlist else 'Register' }}</button>
-  </div>
-  <div class="col-12 small text-body-secondary">Have an account? <a href="{{ url_for('login', next=next_url) }}">Log in</a> to register in one click and earn points.</div>
-</form>
+<div class="d-flex flex-wrap align-items-center gap-2">
+  <a class="btn btn-gradient px-4" href="{{ url_for('login', next=url_for('event_detail', event_id=e.id)) }}"><i class="bi bi-box-arrow-in-right me-1"></i>Log in to register</a>
+  <span class="small text-body-secondary">New student? <a href="{{ url_for('signup', next=url_for('event_detail', event_id=e.id)) }}">Create an account</a></span>
+</div>
 {% endif %}
 {%- endmacro %}
 

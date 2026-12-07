@@ -1,0 +1,38 @@
+{% extends "admin_base.html" %}
+{% block title %}Waitlists{% endblock %}
+{% block admin_content %}
+<div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
+  <div>
+    <h1 class="h3 mb-1">Waitlists</h1>
+    <p class="text-body-secondary mb-0">{{ total }} student{{ 's' if total != 1 }} waiting across {{ groups|length }} event{{ 's' if groups|length != 1 }}.
+      When a seat frees up, the student at position #1 gets it automatically.</p>
+  </div>
+</div>
+
+{% for event_id, grp in groups.items() %}
+<div class="card border-0 shadow-sm mb-3">
+  <div class="card-header bg-transparent d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
+    <div>
+      <a class="h6 mb-0 text-reset" href="{{ url_for('event_detail', event_id=event_id) }}#waitlist">{{ grp.title }}</a>
+      <div class="small text-body-secondary">{{ grp.event_date.strftime('%d %b %Y') }} · {{ grp.seat_limit }} seats{% if grp.event_date < today %} · <span class="badge text-bg-secondary">past</span>{% endif %}</div>
+    </div>
+    <span class="badge text-bg-warning">{{ grp.rows|length }} waiting</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr><th class="ps-3">Position</th><th>Name</th><th>Email</th><th>Joined waitlist</th></tr></thead>
+      <tbody>
+        {% for r in grp.rows %}
+        <tr><td class="ps-3"><span class="badge text-bg-warning">#{{ r.waitlist_pos }}</span></td><td>{{ r.student_name }}</td>
+          <td>{{ r.student_email }}</td><td class="small text-body-secondary">{{ r.registered_at.strftime('%d %b %Y, %H:%M') }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="card border-0 shadow-sm"><div class="card-body text-center text-body-secondary py-5">
+  <i class="bi bi-emoji-smile display-5 d-block mb-2"></i>Nobody is on a waitlist right now.
+</div></div>
+{% endfor %}
+{% endblock %}

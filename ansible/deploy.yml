@@ -8,8 +8,6 @@
     project_dir: "{{ playbook_dir }}/.."
     image: event-app:1.0
     namespace: events
-    # Session keys that mean app-secrets still holds the demo values once committed to git (or nothing).
-    demo_session_keys: ["", "change-me-to-a-long-random-string"]
 
   tasks:
     - name: Check minikube status
@@ -31,21 +29,22 @@
     - name: Apply namespace first
       ansible.builtin.command: kubectl apply -f {{ project_dir }}/k8s/00-namespace.yaml
 
-    - name: Read the current session key from app-secrets
-      ansible.builtin.command: kubectl -n {{ namespace }} get secret app-secrets -o jsonpath={.data.FLASK_SECRET_KEY}
-      register: existing_key
+    - name: Read the current admin signup code from app-secrets
+      ansible.builtin.command: kubectl -n {{ namespace }} get secret app-secrets -o jsonpath={.data.ADMIN_SIGNUP_CODE}
+      register: existing_code
       changed_when: false
       failed_when: false
       no_log: true
 
-    - name: Decide whether app-secrets must be created (first deploy, or still the old demo values)
+    # Also replaces a secret from the older version, which held ADMIN_USERNAME/ADMIN_PASSWORD instead.
+    - name: Decide whether app-secrets must be created (first deploy, or no admin signup code yet)
       ansible.builtin.set_fact:
-        create_app_secrets: "{{ existing_key.rc != 0 or (existing_key.stdout | b64decode) in demo_session_keys }}"
+        create_app_secrets: "{{ existing_code.rc != 0 or existing_code.stdout == '' }}"
 
-    - name: Generate an admin password (or use $ADMIN_PASSWORD) and a session key
+    - name: Generate an admin signup code (or use $ADMIN_SIGNUP_CODE) and a session key
       ansible.builtin.set_fact:
-        new_admin_password: "{{ lookup('env', 'ADMIN_PASSWORD')
-                                or lookup('ansible.builtin.password', '/dev/null', length=16, chars=['ascii_letters', 'digits']) }}"
+        new_signup_code: "{{ lookup('env', 'ADMIN_SIGNUP_CODE')
+                             or lookup('ansible.builtin.password', '/dev/null', length=16, chars=['ascii_letters', 'digits']) }}"
         new_session_key: "{{ lookup('ansible.builtin.password', '/dev/null', length=64, chars=['ascii_letters', 'digits']) }}"
       when: create_app_secrets
       no_log: true
@@ -66,8 +65,7 @@
           type: Opaque
           metadata: {name: app-secrets, namespace: "{{ namespace }}"}
           stringData:
-            ADMIN_USERNAME: admin
-            ADMIN_PASSWORD: "{{ new_admin_password }}"
+            ADMIN_SIGNUP_CODE: "{{ new_signup_code }}"
             FLASK_SECRET_KEY: "{{ new_session_key }}"
       when: create_app_secrets
       no_log: true
@@ -100,9 +98,9 @@
       ansible.builtin.debug:
         msg: "Event platform is live at {{ svc_url.stdout }}"
 
-    - name: Print the new admin login (only when app-secrets was just created)
+    - name: Print the new admin signup code (only when app-secrets was just created)
       ansible.builtin.debug:
         msg:
-          - "Admin login: admin / {{ new_admin_password }}"
-          - "Shown once. To see it again: kubectl -n {{ namespace }} get secret app-secrets -o jsonpath='{.data.ADMIN_PASSWORD}' | base64 -d"
+          - "Admin signup code: {{ new_signup_code }}  (use it at /admin/signup to create admin accounts)"
+          - "Shown once. To see it again: kubectl -n {{ namespace }} get secret app-secrets -o jsonpath='{.data.ADMIN_SIGNUP_CODE}' | base64 -d"
       when: create_app_secrets

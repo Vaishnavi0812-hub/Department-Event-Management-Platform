@@ -16,12 +16,9 @@
       <div class="px-2 pt-2 pb-1 eyebrow text-body-secondary d-none d-lg-block">Admin</div>
       <nav class="nav flex-column gap-1">
         <a class="nav-link {{ 'active' if ep == 'dashboard' }}" href="{{ url_for('dashboard') }}"><i class="bi bi-grid-1x2"></i>Overview</a>
-        <a class="nav-link {{ 'active' if ep == 'add_event' }}" href="{{ url_for('add_event') }}"><i class="bi bi-plus-circle"></i>New event</a>
-        <a class="nav-link" href="{{ url_for('index', when='all') }}"><i class="bi bi-calendar-event"></i>All events</a>
-        <a class="nav-link {{ 'active' if ep in ('admin_scan', 'admin_checkin') }}" href="{{ url_for('admin_scan') }}"><i class="bi bi-qr-code-scan"></i>Scan tickets</a>
-        <a class="nav-link {{ 'active' if ep == 'admin_announcements' }}" href="{{ url_for('admin_announcements') }}"><i class="bi bi-megaphone"></i>Announcements</a>
-        <a class="nav-link {{ 'active' if ep == 'admin_students' }}" href="{{ url_for('admin_students') }}"><i class="bi bi-people"></i>Students</a>
-        <a class="nav-link" href="{{ url_for('leaderboard') }}"><i class="bi bi-trophy"></i>Leaderboard</a>
+        <a class="nav-link {{ 'active' if ep == 'add_event' }}" href="{{ url_for('add_event') }}"><i class="bi bi-plus-circle"></i>Post event</a>
+        <a class="nav-link {{ 'active' if ep == 'admin_waitlist' }}" href="{{ url_for('admin_waitlist') }}"><i class="bi bi-hourglass-split"></i>Waitlists</a>
+        <a class="nav-link" href="{{ url_for('index', when='all') }}"><i class="bi bi-calendar-event"></i>Public event list</a>
       </nav>
     </div></div>
   </aside>
