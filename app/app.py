@@ -513,7 +513,7 @@ def parse_event_form(form, current=None):
     """Returns (values, error). `current` is the stored event when editing."""
     title = form.get("title", "").strip()
     if not title:
-        return None, "Title is required."
+        return None, "Event type is required."
     try:
         event_date = date.fromisoformat(form.get("event_date", ""))
     except ValueError:

@@ -15,7 +15,7 @@
     <form method="post" class="row g-3" enctype="multipart/form-data">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="col-12">
-        <label class="form-label" for="title">Title</label>
+        <label class="form-label" for="title">Event Type</label>
         <input class="form-control" id="title" name="title" required maxlength="200" value="{{ e.title or '' }}">
       </div>
       <div class="col-md-6">
