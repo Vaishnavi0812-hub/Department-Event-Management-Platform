@@ -63,10 +63,11 @@ function Get-ChangedFiles {
         ForEach-Object { $_.Substring(3).Trim('"') })
 }
 function Get-Fingerprint($files) {
-    ($files | ForEach-Object {
-        $item = Get-Item -LiteralPath $_ -Force -ErrorAction SilentlyContinue
-        if ($item) { "$_|$($item.LastWriteTimeUtc.Ticks)" } else { "$_|deleted" }
-    }) -join "`n"
+    $lines = foreach ($f in $files) {
+        $item = Get-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue
+        if ($item) { "$f|$($item.LastWriteTimeUtc.Ticks)" } else { "$f|deleted" }
+    }
+    $lines -join "`n"
 }
 
 # The repository is public, so stop before anything that looks like a credential is committed.
@@ -131,61 +132,65 @@ try {
 
     while ($true) {
         Start-Sleep 2
-        $now = Get-Date
+        try {
+            $now = Get-Date
 
-        $problem = ""
-        if ((git branch --show-current) -ne $branch) { $problem = "Paused: not on the $branch branch." }
-        elseif (Test-GitBusy) { $problem = "Paused: another git operation is in progress." }
-        if ($problem -ne $notice) { if ($problem) { Write-Log $problem Yellow }; $notice = $problem }
+            $problem = ""
+            if ((git branch --show-current) -ne $branch) { $problem = "Paused: not on the $branch branch." }
+            elseif (Test-GitBusy) { $problem = "Paused: another git operation is in progress." }
+            if ($problem -ne $notice) { if ($problem) { Write-Log $problem Yellow }; $notice = $problem }
 
-        if (-not $problem) {
-            $files = Get-ChangedFiles
-            $print = Get-Fingerprint $files
-            if ($print -ne $last) {
-                $last = $print; $changedAt = $now
-                if ($files) { Write-Log "Change saved: $($files -join ', ')" }
-            } elseif ($files -and $print -ne $blocked -and ($now - $changedAt).TotalSeconds -ge $QuietSeconds) {
-                $secret = Find-Secret $files
-                if ($secret) {
-                    Write-Log "NOT pushed: $secret looks like it holds a password or key. Remove it or add it to .gitignore." Red
-                    $blocked = $print
-                } else {
-                    $what = if ($files.Count -le 3) { $files -join ", " } else { "$($files.Count) files" }
-                    git add --all
-                    git commit --quiet -m "Auto: update $what"
-                    if ($LASTEXITCODE -eq 0) { Write-Log "Committed: $what"; $nextPush = $now }
-                    else { Write-Log "Commit failed; will try again after the next change." Red; $blocked = $print }
+            if (-not $problem) {
+                $files = @(Get-ChangedFiles)
+                $print = Get-Fingerprint $files
+                if ($print -ne $last) {
+                    $last = $print; $changedAt = $now
+                    if ($files) { Write-Log "Change saved: $($files -join ', ')" }
+                } elseif ($files -and $print -ne $blocked -and ($now - $changedAt).TotalSeconds -ge $QuietSeconds) {
+                    $secret = Find-Secret $files
+                    if ($secret) {
+                        Write-Log "NOT pushed: $secret looks like it holds a password or key. Remove it or add it to .gitignore." Red
+                        $blocked = $print
+                    } else {
+                        $what = if ($files.Count -le 3) { $files -join ", " } else { "$($files.Count) files" }
+                        git -c core.safecrlf=false add --all
+                        git commit --quiet -m "Auto: update $what"
+                        if ($LASTEXITCODE -eq 0) { Write-Log "Committed: $what"; $nextPush = $now }
+                        else { Write-Log "Commit failed; will try again after the next change." Red; $blocked = $print }
+                    }
+                }
+
+                if ($now -ge $nextPush -and [int](git rev-list --count "origin/$branch..HEAD") -gt 0) {
+                    if (Publish-Commits) {
+                        $waitingFor = git rev-parse --short HEAD; $pushedAt = $now
+                        Write-Log "Pushed $waitingFor to GitHub. Jenkins picks it up within a minute." Green
+                    } else {
+                        Write-Log "Push failed; trying again in 30 seconds." Red
+                        $nextPush = $now.AddSeconds(30)
+                    }
                 }
             }
 
-            if ($now -ge $nextPush -and [int](git rev-list --count "origin/$branch..HEAD") -gt 0) {
-                if (Publish-Commits) {
-                    $waitingFor = git rev-parse --short HEAD; $pushedAt = $now
-                    Write-Log "Pushed $waitingFor to GitHub. Jenkins picks it up within a minute." Green
-                } else {
-                    Write-Log "Push failed; trying again in 30 seconds." Red
-                    $nextPush = $now.AddSeconds(30)
-                }
-            }
-        }
-
-        if ($now -ge $nextCheck) {
-            $nextCheck = $now.AddSeconds(10)
-            if ($waitingFor) {
-                $image = kubectl --context minikube -n events get deployment event-app -o "jsonpath={.spec.template.spec.containers[0].image}" 2>$null
-                if ("$image".EndsWith("-$waitingFor")) {
-                    kubectl --context minikube -n events rollout status deployment/event-app --timeout=5s 2>$null | Out-Null
-                    if ($LASTEXITCODE -eq 0) {
-                        Stop-Forward
-                        Write-Log "LIVE: $image is deployed. Refresh http://localhost:$AppPort" Green
+            if ($now -ge $nextCheck) {
+                $nextCheck = $now.AddSeconds(10)
+                if ($waitingFor) {
+                    $image = kubectl --context minikube -n events get deployment event-app -o "jsonpath={.spec.template.spec.containers[0].image}" 2>$null
+                    if ("$image".EndsWith("-$waitingFor")) {
+                        kubectl --context minikube -n events rollout status deployment/event-app --timeout=5s 2>$null | Out-Null
+                        if ($LASTEXITCODE -eq 0) {
+                            Stop-Forward
+                            Write-Log "LIVE: $image is deployed. Refresh http://localhost:$AppPort" Green
+                            $waitingFor = $null
+                        }
+                    } elseif (($now - $pushedAt).TotalMinutes -ge 15) {
+                        Write-Log "$waitingFor is not deployed after 15 minutes. If a test failed, the old version stays live: check http://localhost:8080" Red
                         $waitingFor = $null
                     }
-                } elseif (($now - $pushedAt).TotalMinutes -ge 15) {
-                    Write-Log "$waitingFor is not deployed after 15 minutes. If a test failed, the old version stays live: check http://localhost:8080" Red
-                    $waitingFor = $null
                 }
+                Update-Forward
             }
-            Update-Forward
+        } catch {
+            Write-Log "Unexpected error, carrying on: $_" Red
         }
     }
 } finally {
