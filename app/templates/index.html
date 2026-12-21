@@ -10,6 +10,7 @@
           <i class="bi {{ 'bi-circle-fill text-success' if reg_open else 'bi-pause-circle' }} me-1" style="font-size:.6rem; vertical-align: .1rem"></i>
           Registration {{ 'open' if reg_open else 'paused' }}</span>
         <h1 class="display-5 fw-bold mb-3">Discover what's happening in {{ dept }}</h1>
+        <h2>Welcome</h2> 
         {% if banner %}<p class="lead opacity-75 mb-4"><i class="bi bi-megaphone me-2"></i>{{ banner }}</p>{% endif %}
         <div class="d-flex flex-wrap gap-2">
           <a class="btn btn-light btn-lg px-4 fw-semibold" href="#events"><i class="bi bi-compass me-1"></i>Explore events</a>
