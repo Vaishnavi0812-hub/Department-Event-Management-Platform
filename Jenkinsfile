@@ -14,9 +14,9 @@ pipeline {
         timeout(time: 45, unit: 'MINUTES')
     }
 
-    // Jenkins on localhost can't receive GitHub webhooks, so it checks GitHub for new commits every ~2 minutes.
+    // Jenkins on localhost can't receive GitHub webhooks, so it checks GitHub for new commits every minute.
     triggers {
-        pollSCM('H/2 * * * *')
+        pollSCM('* * * * *')
     }
 
     environment {

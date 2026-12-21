@@ -22,14 +22,11 @@ $config = $config -replace 'server: https://[^\s]+', "server: https://${ip}:8443
 [System.IO.File]::WriteAllLines($out, $config)
 
 # Put the Jenkins container on minikube's network so it can reach https://<minikube ip>:8443.
-$nets = docker inspect jenkins --format '{{json .NetworkSettings.Networks}}' 2>$null
+docker inspect jenkins 2>$null | Out-Null
 if ($LASTEXITCODE -ne 0) {
     Write-Warning "No 'jenkins' container yet. Start it, then run this script again to connect it to minikube."
-} elseif ($nets -notmatch '"minikube"') {
-    docker network connect minikube jenkins
-    Write-Host "Connected the jenkins container to the minikube network."
 } else {
-    Write-Host "The jenkins container is already on the minikube network."
+    & "$PSScriptRoot\connect-jenkins.ps1"
 }
 
 Write-Host "Wrote $out (API server https://${ip}:8443)"

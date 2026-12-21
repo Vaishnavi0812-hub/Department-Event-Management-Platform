@@ -17,7 +17,7 @@ Department-Event-Management-Platform/
 ├── docker-compose.yml   Local test stack (app + postgres)
 ├── Jenkinsfile          CI/CD pipeline
 ├── jenkins/             Jenkins image (with docker + kubectl) and its compose file
-├── scripts/             jenkins-kubeconfig.ps1: gives Jenkins access to minikube
+├── scripts/             autopilot.ps1: save -> live, hands-free; jenkins-kubeconfig.ps1: gives Jenkins access to minikube
 ├── k8s/                 Namespace, ConfigMap, Secret, Postgres, App manifests
 └── ansible/             inventory, setup.yml (tooling), deploy.yml (local minikube deploy)
 ```
@@ -136,7 +136,7 @@ docker rm -f evtest-db && docker network rm evtest
 | Build & push | Builds the runtime image and pushes `<dockerhub-user>/event-app:<tag>` and `:latest` to Docker Hub |
 | Deploy | Creates `app-secrets` on the first deploy, applies `k8s/`, points the app at the pushed image, waits for the rollout |
 
-After the first build Jenkins checks GitHub every ~2 minutes, so every `git push` to `main` is tested and deployed
+After the first build Jenkins checks GitHub every minute, so every `git push` to `main` is tested and deployed
 automatically. (GitHub webhooks can't reach a Jenkins on `localhost`; polling avoids needing a public URL.)
 
 Open the deployed app:
@@ -146,6 +146,19 @@ minikube service event-app -n events --url
 
 > The Docker Hub repository is created public on the first push, so minikube can pull it without a password.
 > After restarting the PC: start Docker Desktop and run `minikube start` (Jenkins restarts by itself).
+### Hands-free mode
+
+`scripts/autopilot.ps1` removes the remaining manual steps. It starts Docker Desktop, minikube and Jenkins if they are
+not running, commits and pushes saved changes on `main` once files have been quiet for 15 seconds, reports when the new
+version is live, and keeps the deployed app at http://localhost:8081.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\autopilot.ps1
+```
+
+Every saved change is published to GitHub while it runs. Files that look like credentials are refused, and a change that
+fails the tests is pushed but not deployed, so the previous version stays live.
+
 > If minikube was deleted and recreated, run `scripts/jenkins-kubeconfig.ps1` again and update the credential.
 
 ## 4. Deploy with Ansible (alternative, Linux / WSL)
